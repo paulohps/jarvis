@@ -1,8 +1,8 @@
 {{--
     The messages scheduled on the chat screen, of every channel: the
     conversation with its channel's mark, when next (and whether it
-    repeats), the text or the AI's prompt, opening the conversation or
-    cancelled. The WhatsApp screen's own scheduled messages are a link away.
+    repeats, or paused), the text or the AI's prompt, each opening its
+    dialog (ScheduledMessageEditor): changed, paused, skipped or cancelled. The WhatsApp screen's own scheduled messages are a link away.
 --}}
 @php($timezone = auth()->user()->timezone)
 <div class="mx-auto flex w-full max-w-3xl flex-col gap-6">
@@ -34,7 +34,10 @@
                 <x-ui.list-row wire:key="scheduled-{{ $scheduledMessage->friendly_id }}"
                                data-chat-scheduled="{{ $scheduledMessage->friendly_id }}"
                                :title="$scheduledMessage->writesWithAi() ? '✨ '.\Illuminate\Support\Str::limit(\Illuminate\Support\Str::squish((string) $scheduledMessage->ai_prompt), 68) : \Illuminate\Support\Str::limit(\Illuminate\Support\Str::squish((string) $scheduledMessage->body), 70)"
-                               :href="$this->conversationUrl($scheduledMessage->conversation)">
+                               role="button" tabindex="0" class="cursor-pointer transition-colors hover:bg-fill focus:outline-none focus-visible:bg-fill"
+                               x-on:click="$dispatch('chat-scheduled-edit', { scheduledId: '{{ $scheduledMessage->friendly_id }}' })"
+                               x-on:keydown.enter="$dispatch('chat-scheduled-edit', { scheduledId: '{{ $scheduledMessage->friendly_id }}' })"
+                               chevron>
                     <x-slot:leading>
                         <span class="grid size-8 place-items-center rounded-control bg-fill">
                             <x-chats.provider-icon :provider="$scheduledMessage->conversation->provider->slug" :title="$scheduledMessage->conversation->provider->name" class="size-4" />
@@ -43,6 +46,11 @@
 
                     <p class="truncate text-[0.8125rem] text-secondary-label">
                         {{ $scheduledMessage->conversation->displayName() }}
+                        @if ($scheduledMessage->isPausedUntilResumed())
+                            · <span class="text-warning" data-chat-scheduled-paused>{{ __('Paused') }}</span>
+                        @elseif ($scheduledMessage->isPausedForAWhile())
+                            · <span class="text-warning" data-chat-scheduled-paused>{{ __('Paused until :date', ['date' => $scheduledMessage->paused_until->setTimezone($timezone)->isoFormat('lll')]) }}</span>
+                        @endif
                         @if ($next !== null)
                             · {{ $next->setTimezone($timezone)->isoFormat('lll') }}
                         @endif
@@ -50,20 +58,10 @@
                             · <span data-chat-scheduled-repeats>{{ __('Repeats') }}</span>
                         @endif
                     </p>
-
-                    <x-slot:trailing>
-                        <x-ui.confirm-dialog :title="__('Cancel this scheduled message?')"
-                                             :description="$scheduledMessage->repeats() ? __('It stops repeating; what was sent stays in the history.') : __('It is not sent.')"
-                                             :confirm-label="__('Cancel message')"
-                                             wire:click="cancel('{{ $scheduledMessage->friendly_id }}')">
-                            <x-slot:trigger>
-                                <x-button.circle icon="x-mark" flat color="secondary" sm :title="__('Cancel')"
-                                                 data-chat-scheduled-cancel="{{ $scheduledMessage->friendly_id }}" />
-                            </x-slot:trigger>
-                        </x-ui.confirm-dialog>
-                    </x-slot:trailing>
                 </x-ui.list-row>
             @endforeach
         </x-ui.inset-grouped-list>
     @endif
+
+    <livewire:chats.scheduled-message-editor />
 </div>

@@ -4,7 +4,6 @@ namespace App\Livewire\Chats;
 
 use App\Actions\Chats\ApplyChatConversationsBulkAction;
 use App\Actions\Chats\ArchiveChatConversation;
-use App\Actions\Chats\CancelChatScheduledMessage;
 use App\Actions\Chats\CreateChatReminder;
 use App\Actions\Chats\DeleteChatMessage;
 use App\Actions\Chats\DeleteChatTag;
@@ -149,6 +148,9 @@ class ChatsPage extends Component
      */
     public array $attachments = [];
 
+    /** A voice note recorded in the browser, sent as soon as it is uploaded (`sendVoice`). */
+    public ?TemporaryUploadedFile $voiceNote = null;
+
     public string $threadText = '';
 
     public ?string $notice = null;
@@ -260,6 +262,7 @@ class ChatsPage extends Component
             "{$channel},.chat.account.synced" => 'accountSynced',
             "{$channel},.chat.conversations.triaged" => 'conversationsTriaged',
             "{$channel},.whatsapp.chats.triaged" => 'accountSynced',
+            'chat-scheduled-changed' => 'scheduledChanged',
         ];
     }
 
@@ -545,6 +548,37 @@ class ChatsPage extends Component
             $this->reset('text', 'attachments', 'draft');
             unset($this->messages, $this->conversation);
             $this->refreshList();
+            $this->dispatch('chat-sent');
+        }
+    }
+
+    /**
+     * Sends the voice note recorded in the composer as a file of the
+     * message (WhatsApp plays it as a voice note).
+     */
+    public function sendVoice(SendChatMessage $sendMessage): void
+    {
+        $conversation = $this->conversation;
+
+        if ($conversation === null || $this->voiceNote === null) {
+            return;
+        }
+
+        $this->resetValidation();
+        $voiceNote = $this->voiceNote;
+
+        try {
+            $sent = $this->guard(fn () => $sendMessage($this->user(), $conversation, null, [
+                new OutgoingChatFile($voiceNote->getRealPath(), $voiceNote->getClientOriginalName(), $voiceNote->getMimeType()),
+            ]));
+        } catch (ValidationException $exception) {
+            throw ValidationException::withMessages(['voiceNote' => collect($exception->errors())->flatten()->all()]);
+        } finally {
+            $this->reset('voiceNote');
+        }
+
+        if ($sent !== null) {
+            unset($this->messages, $this->conversations, $this->conversation);
             $this->dispatch('chat-sent');
         }
     }
@@ -1025,11 +1059,11 @@ class ChatsPage extends Component
         $this->dispatch('chat-sent');
     }
 
-    public function cancelScheduled(string $scheduledId, CancelChatScheduledMessage $cancel): void
+    /**
+     * A scheduled message was changed in its dialog (ScheduledMessageEditor).
+     */
+    public function scheduledChanged(): void
     {
-        $scheduled = ChatScheduledMessage::query()->where('user_id', $this->userId)->byFriendlyId($scheduledId)->firstOrFail();
-
-        $this->guard(fn () => $cancel($this->user(), $scheduled));
         unset($this->scheduled);
     }
 

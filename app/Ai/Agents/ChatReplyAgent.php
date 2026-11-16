@@ -56,6 +56,12 @@ class ChatReplyAgent implements Agent, ReportsAiUsage
 
     public const int CONTEXT_MESSAGES = 30;
 
+    /**
+     * More of the conversation for a scheduled message: nothing to answer
+     * narrows what matters, and the tone is all it has to go on.
+     */
+    public const int SCHEDULED_CONTEXT_MESSAGES = 60;
+
     public const int STYLE_SAMPLES = 40;
 
     private const int SAMPLE_LENGTH = 300;
@@ -131,28 +137,52 @@ class ChatReplyAgent implements Agent, ReportsAiUsage
 
     /**
      * A message the owner scheduled, written as it goes out, saying what
-     * they asked, after the conversation's latest lines, so that a
+     * they asked as they would say it to this person: their own messages in
+     * the conversation first (how they greet them, call them, how formal),
+     * then the conversation's latest lines (or the thread's, when it goes
+     * in one) and the earlier sendings of this same message, so that a
      * repeating one says it anew each time.
+     *
+     * @param  list<string>  $earlier  what this scheduled message sent before, newest first
      */
-    public function writeScheduled(ChatConversation $conversation, string $instruction): string
+    public function writeScheduled(ChatConversation $conversation, string $instruction, ?string $threadId = null, array $earlier = []): string
     {
         $this->conversation = $conversation;
         $who = $conversation->displayName();
-        $lines = $this->driver->messages($conversation, null, self::CONTEXT_MESSAGES)
+        $lines = ($threadId !== null ? $this->driver->thread($conversation, $threadId) : $this->driver->messages($conversation, null, self::SCHEDULED_CONTEXT_MESSAGES))
             ->filter(fn (ChatMessageData $line): bool => $line->kind !== 'system' && ! $line->isDeleted())
             ->values();
+        $own = array_values($lines->filter(fn (ChatMessageData $line): bool => $line->fromMe && filled($line->text))
+            ->map(fn (ChatMessageData $line): string => (string) $line->text)
+            ->reverse()
+            ->take(self::STYLE_SAMPLES)
+            ->values()
+            ->all());
 
-        $response = $this->answer(implode("\n\n", [
-            "The conversation with {$who} on {$conversation->provider->name}, oldest first:",
+        $sections = [
+            "Style samples: messages {$this->user->name} sent to {$who} in this very conversation, newest first. Write the way they write to this person:",
+            $this->samples($own),
+            ($threadId !== null ? "The thread of the conversation with {$who} on {$conversation->provider->name} the message goes in, oldest first:" : "The conversation with {$who} on {$conversation->provider->name}, oldest first:"),
             $lines->isEmpty() ? '(no messages yet)' : $lines->map(fn (ChatMessageData $line): string => $this->line($line, $who))->implode("\n"),
-            "{$this->user->name} scheduled a message to this conversation, and it goes out now. What it should say: ".trim($instruction),
-            "Do not repeat a message {$this->user->name} already sent above: say it anew.",
-            ...$this->mentionsSection($this->mentioned($conversation, $instruction)),
-            $this->now(),
-            "Write {$this->user->name}'s message.",
-        ]));
+        ];
 
-        return trim($response->text);
+        if ($earlier !== []) {
+            $sections[] = implode("\n", [
+                'What this same scheduled message said the times before, newest first. Do not repeat them, nor their opening:',
+                ...array_map(fn (string $body): string => '- '.Str::limit(str_replace("\n", ' ', $body), self::SAMPLE_LENGTH), $earlier),
+            ]);
+        }
+
+        array_push(
+            $sections,
+            "{$this->user->name} scheduled a message to this conversation, and it goes out now. What it should say: ".trim($instruction),
+            "That is what {$this->user->name} asked of you, not the message itself: write the message they would send, in their own words and tone with {$who}, following the conversation. Do not repeat a message {$this->user->name} already sent above: say it anew.",
+            ...$this->mentionsSection($this->mentioned($conversation, $instruction)),
+        );
+        $sections[] = $this->now();
+        $sections[] = "Write {$this->user->name}'s message.";
+
+        return trim($this->answer(implode("\n\n", $sections))->text);
     }
 
     public function instructions(): Stringable|string
@@ -160,7 +190,8 @@ class ChatReplyAgent implements Agent, ReportsAiUsage
         $rules = implode("\n", [
             "You write chat messages on behalf of {$this->user->name}, so that the other people cannot tell it was not them.",
             '- Copy their style from the samples: length, punctuation, capital letters, emojis, slang, greetings and sign-offs. When they write short, write short.',
-            '- Answer the messages you are given, all of them in a single reply, in the language of the conversation.',
+            '- Answer the messages you are given, all of them in a single reply, in the language of the conversation. With none to answer, write the new message in the language of the conversation.',
+            '- How they write to the person of this conversation (greetings, nicknames, formality, language) comes first; their messages to other people only show their general way of writing.',
             '- Never invent facts, promise anything, confirm dates, times, money or commitments the conversation does not already settle. When the answer needs that, reply in a neutral way that commits to nothing (e.g. say you will check and get back).',
             '- When the owner says what the reply must say, say exactly that, in their style.',
             '- Output only the message text: no quotes, no explanations, no options, no markup other than what the samples use.',
@@ -173,7 +204,7 @@ class ChatReplyAgent implements Agent, ReportsAiUsage
 
         return implode("\n\n", [
             $rules,
-            "Style samples: messages {$this->user->name} sent to other people on {$this->conversation->provider->name}:",
+            "General style samples: messages {$this->user->name} sent to other people on {$this->conversation->provider->name}:",
             $this->samples($this->driver->styleSamples($this->user, $this->conversation, self::STYLE_SAMPLES)),
         ]);
     }

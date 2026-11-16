@@ -5,6 +5,7 @@ use App\Actions\Chats\SendChatScheduledMessage;
 use App\Ai\Agents\ChatReplyAgent;
 use App\Events\ChatConversationUpdated;
 use App\Livewire\Chats\ChatsPage;
+use App\Livewire\Chats\ScheduledMessageEditor;
 use App\Livewire\Chats\ScheduledMessages;
 use App\Livewire\Chats\SendingHistory;
 use App\Models\AiProviderConnection;
@@ -23,6 +24,7 @@ use App\Models\Weekday;
 use App\Models\Workspace;
 use Carbon\CarbonImmutable;
 use Database\Seeders\LookupSeeder;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Event;
 use Laravel\Sanctum\Sanctum;
 use Livewire\Livewire;
@@ -227,4 +229,188 @@ test('the API schedules a repeating message written by the AI', function () {
     $this->postJson(route('api.chats.conversations.schedule', $this->ana->friendly_id), ['body' => 'Oi', 'send_at' => '2026-10-13 10:00'])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('send_at');
+});
+
+test('a scheduled message is changed in its dialog: text, AI and when it goes', function () {
+    $legacy = ChatScheduledMessage::factory()->create(['chat_conversation_id' => $this->ana->id, 'user_id' => $this->owner->id, 'body' => 'Antigo', 'send_at' => now()->addHour()]);
+
+    Livewire::actingAs($this->owner)
+        ->test(ScheduledMessageEditor::class)
+        ->call('open', $legacy->friendly_id)
+        ->assertSet('show', true)
+        ->assertSet('body', 'Antigo')
+        ->assertSet('recurrence.frequency', RecurrenceFrequency::ONCE)
+        ->assertSet('recurrence.starts_at', '2026-10-14T13:00')
+        ->set('withAi', true)
+        ->call('save')
+        ->assertHasErrors(['prompt' => 'required'])
+        ->set('prompt', 'Pergunte como foi a semana')
+        ->set('recurrence.frequency', RecurrenceFrequency::WEEKLY)
+        ->set('recurrence.weekdays', [Weekday::FRIDAY])
+        ->set('recurrence.time_of_day', '18:00')
+        ->call('save')
+        ->assertHasNoErrors()
+        ->assertDispatched('chat-scheduled-changed');
+
+    $legacy->refresh();
+    expect($legacy)
+        ->body->toBeNull()
+        ->ai_prompt->toBe('Pergunte como foi a semana')
+        ->send_at->toBeNull()
+        ->and($legacy->repeats())->toBeTrue()
+        ->and($legacy->nextSendAt()->toDateTimeString())->toBe('2026-10-16 18:00:00');
+
+    // The legacy sender no longer takes it: its recurrence does.
+    $this->travelTo(CarbonImmutable::parse('2026-10-14 13:01', 'UTC'));
+    $this->artisan('chats:send-scheduled')->assertSuccessful();
+    expect(FakeSlackApi::called('chat.postMessage'))->toBeFalse();
+});
+
+test('the next sendings of a repeating message are cancelled, and no more than are left', function () {
+    $scheduled = app(ScheduleChatMessage::class)($this->owner, $this->ana, [
+        'body' => 'Lembrete diário',
+        'recurrence' => ['frequency' => RecurrenceFrequency::DAILY, 'time_of_day' => '13:00', 'ends_at' => '2026-10-20T00:00'],
+    ]);
+
+    $editor = Livewire::actingAs($this->owner)
+        ->test(ScheduledMessageEditor::class)
+        ->call('open', $scheduled->friendly_id)
+        ->set('skipCount', 3)
+        ->call('skip')
+        ->assertHasNoErrors()
+        ->assertSet('notice', 'The next 3 sendings were cancelled.');
+
+    expect($scheduled->fresh()->nextSendAt()->toDateTimeString())->toBe('2026-10-17 13:00:00');
+
+    // 17, 18 and 19 are left.
+    $editor->set('skipCount', 3)->call('skip')->assertHasErrors('skip_count');
+    expect($scheduled->fresh()->nextSendAt()->toDateTimeString())->toBe('2026-10-17 13:00:00');
+});
+
+test('a repeating message paused for a while sends nothing until then, and resumes from now', function () {
+    $scheduled = app(ScheduleChatMessage::class)($this->owner, $this->ana, [
+        'body' => 'Lembrete diário',
+        'recurrence' => ['frequency' => RecurrenceFrequency::DAILY, 'time_of_day' => '13:00'],
+    ]);
+
+    $editor = Livewire::actingAs($this->owner)
+        ->test(ScheduledMessageEditor::class)
+        ->call('open', $scheduled->friendly_id)
+        ->set('pauseFor', '3d')
+        ->call('pause')
+        ->assertHasNoErrors();
+
+    $scheduled->refresh();
+    expect($scheduled->isPausedForAWhile())->toBeTrue()
+        ->and($scheduled->paused_until->toDateTimeString())->toBe('2026-10-17 12:00:00')
+        ->and($scheduled->nextSendAt()->toDateTimeString())->toBe('2026-10-17 13:00:00');
+
+    $this->travelTo(CarbonImmutable::parse('2026-10-15 13:01', 'UTC'));
+    $this->artisan('recurrences:dispatch')->assertSuccessful();
+    expect(FakeSlackApi::called('chat.postMessage'))->toBeFalse();
+
+    // Changing it keeps the pause.
+    $editor->call('open', $scheduled->friendly_id)->set('recurrence.time_of_day', '15:00')->call('save')->assertHasNoErrors();
+    expect($scheduled->fresh()->nextSendAt()->toDateTimeString())->toBe('2026-10-17 15:00:00');
+
+    $editor->call('resume')->assertHasNoErrors();
+    expect($scheduled->fresh())->paused_until->toBeNull()
+        ->and($scheduled->fresh()->nextSendAt()->toDateTimeString())->toBe('2026-10-15 15:00:00');
+});
+
+test('a repeating message paused until resumed skips what was due meanwhile', function () {
+    $scheduled = app(ScheduleChatMessage::class)($this->owner, $this->ana, [
+        'body' => 'Lembrete diário',
+        'recurrence' => ['frequency' => RecurrenceFrequency::DAILY, 'time_of_day' => '13:00'],
+    ]);
+
+    $editor = Livewire::actingAs($this->owner)
+        ->test(ScheduledMessageEditor::class)
+        ->call('open', $scheduled->friendly_id)
+        ->set('pauseFor', 'resume')
+        ->call('pause')
+        ->assertHasNoErrors();
+
+    $this->travelTo(CarbonImmutable::parse('2026-10-16 14:00', 'UTC'));
+    $this->artisan('recurrences:dispatch')->assertSuccessful();
+
+    expect(FakeSlackApi::called('chat.postMessage'))->toBeFalse()
+        ->and($scheduled->fresh()->isPending())->toBeTrue()
+        ->and($scheduled->fresh()->nextSendAt())->toBeNull();
+
+    Livewire::actingAs($this->owner)->test(ScheduledMessages::class)->assertSeeHtml('data-chat-scheduled-paused');
+
+    $editor->call('skip')->assertHasErrors('scheduled');
+    $editor->call('resume')->assertHasNoErrors();
+
+    expect($scheduled->fresh()->nextSendAt()->toDateTimeString())->toBe('2026-10-17 13:00:00');
+});
+
+test('a message going once is not paused, and only its owner changes a scheduled message', function () {
+    $once = app(ScheduleChatMessage::class)($this->owner, $this->ana, ['body' => 'Oi', 'send_at' => '2026-10-15 10:00']);
+
+    Livewire::actingAs($this->owner)
+        ->test(ScheduledMessageEditor::class)
+        ->call('open', $once->friendly_id)
+        ->set('pauseFor', '1w')
+        ->call('pause')
+        ->assertHasErrors('scheduled');
+
+    $stranger = User::factory()->inWorkspace($this->workspace, [Module::CHATS])->create();
+
+    Livewire::actingAs($stranger)
+        ->test(ScheduledMessageEditor::class)
+        ->call('open', $once->friendly_id)
+        ->assertSet('show', false)
+        ->call('save')
+        ->call('cancel');
+
+    expect($once->fresh())->body->toBe('Oi')->cancelled_at->toBeNull();
+});
+
+test('the AI writes a scheduled message from how the user writes to that person and what it said before', function () {
+    $scheduled = app(ScheduleChatMessage::class)($this->owner, $this->ana, [
+        'ai_prompt' => 'Deseje bom dia',
+        'recurrence' => ['frequency' => RecurrenceFrequency::DAILY, 'time_of_day' => '13:00'],
+    ]);
+    ChatScheduledDelivery::factory()->create(['chat_scheduled_message_id' => $scheduled->id, 'user_id' => $this->owner->id, 'chat_conversation_id' => $this->ana->id, 'slot_at' => now()->subDay(), 'body' => 'Bom diaaa Aninha ☀️', 'status' => ChatScheduledDelivery::SENT]);
+
+    ChatReplyAgent::fake(['Bom dia, Aninha!'])->preventStrayPrompts();
+
+    app(SendChatScheduledMessage::class)($scheduled, CarbonImmutable::parse('2026-10-14 13:00', 'UTC'));
+
+    ChatReplyAgent::assertPrompted(fn ($prompt): bool => $prompt->contains('in this very conversation')
+        && $prompt->contains('- Bom dia, Ana! Foco total hoje.')
+        && $prompt->contains('the times before')
+        && $prompt->contains('Bom diaaa Aninha ☀️'));
+});
+
+test('a voice note recorded in the composer goes as a file of the message', function () {
+    Livewire::actingAs($this->owner)
+        ->test(ChatsPage::class, ['conversationId' => $this->ana->friendly_id])
+        ->set('voiceNote', UploadedFile::fake()->create('voice-note.ogg', 20, 'audio/ogg'))
+        ->call('sendVoice')
+        ->assertHasNoErrors()
+        ->assertSet('voiceNote', null);
+
+    expect(FakeSlackApi::called('files.completeUploadExternal', ['channel_id' => FakeSlackApi::DM_ID]))->toBeTrue();
+});
+
+test('a scheduled poll keeps its question and options when when it goes is changed', function () {
+    $poll = ['name' => 'Pizza ou sushi?', 'options' => ['Pizza', 'Sushi'], 'selectable_count' => 1];
+    $scheduled = ChatScheduledMessage::factory()->create(['chat_conversation_id' => $this->ana->id, 'user_id' => $this->owner->id, 'body' => 'Pizza ou sushi?', 'poll' => $poll, 'send_at' => now()->addHour()]);
+
+    Livewire::actingAs($this->owner)
+        ->test(ScheduledMessageEditor::class)
+        ->call('open', $scheduled->friendly_id)
+        ->assertSeeHtml('data-chat-scheduled-edit-poll')
+        ->set('body', '')
+        ->set('recurrence.starts_at', '2026-10-15T20:00')
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect($scheduled->fresh())
+        ->body->toBe('Pizza ou sushi?')
+        ->poll->toBe($poll)
+        ->and($scheduled->fresh()->nextSendAt()->toDateTimeString())->toBe('2026-10-15 20:00:00');
 });

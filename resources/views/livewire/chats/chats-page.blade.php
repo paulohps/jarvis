@@ -271,19 +271,23 @@
                     @endforeach
 
                     @foreach ($this->scheduled as $scheduledMessage)
-                        <div class="flex items-center gap-2 text-label" wire:key="scheduled-{{ $scheduledMessage->friendly_id }}" data-chat-scheduled="{{ $scheduledMessage->friendly_id }}">
-                            <x-icon name="clock" class="size-4 shrink-0 text-tint" aria-hidden="true" />
+                        <button type="button" class="flex w-full items-center gap-2 rounded-control text-left text-label hover:bg-fill focus:outline-none focus-visible:ring-2 focus-visible:ring-tint"
+                                wire:key="scheduled-{{ $scheduledMessage->friendly_id }}" data-chat-scheduled="{{ $scheduledMessage->friendly_id }}"
+                                x-on:click="$dispatch('chat-scheduled-edit', { scheduledId: '{{ $scheduledMessage->friendly_id }}' })">
+                            <x-icon :name="$scheduledMessage->isPaused() ? 'pause' : 'clock'" @class(['size-4 shrink-0', 'text-warning' => $scheduledMessage->isPaused(), 'text-tint' => ! $scheduledMessage->isPaused()]) aria-hidden="true" />
                             <span class="shrink-0 text-xs text-secondary-label" data-chat-scheduled-next>
                                 @if ($scheduledMessage->repeats())
                                     <x-icon name="arrow-path" class="inline size-3" :aria-label="__('Repeats')" />
                                 @endif
-                                {{ $scheduledMessage->nextSendAt()?->setTimezone($timezone)->isoFormat('lll') }}
+                                @if ($scheduledMessage->isPausedUntilResumed())
+                                    {{ __('Paused') }}
+                                @else
+                                    {{ $scheduledMessage->nextSendAt()?->setTimezone($timezone)->isoFormat('lll') }}
+                                @endif
                             </span>
                             <span class="min-w-0 flex-1 truncate">{{ match (true) { $scheduledMessage->writesWithAi() => '✨ '.$scheduledMessage->ai_prompt, $scheduledMessage->sendsPoll() => '📊 '.$scheduledMessage->body, default => $scheduledMessage->body } }}</span>
-                            <button type="button" class="shrink-0 text-xs text-danger hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-tint"
-                                    wire:click="cancelScheduled('{{ $scheduledMessage->friendly_id }}')" wire:confirm="{{ __('Cancel this scheduled message?') }}"
-                                    data-chat-cancel-scheduled="{{ $scheduledMessage->friendly_id }}">{{ __('Cancel') }}</button>
-                        </div>
+                            <x-icon name="pencil-square" class="size-4 shrink-0 text-secondary-label" :aria-label="__('Edit')" />
+                        </button>
                     @endforeach
                 </div>
             @endif
@@ -376,31 +380,87 @@
                             @error('files') <p class="text-sm text-danger">{{ $message }}</p> @enderror
                             @error('attachments.*') <p class="text-sm text-danger">{{ $message }}</p> @enderror
 
+                            {{--
+                                As on WhatsApp: the clip holds what goes besides a text (a
+                                file, the AI writing it, scheduling it), so the field keeps
+                                the width of a phone; the microphone becomes the send button
+                                as soon as there is something to send.
+                            --}}
                             <div class="flex items-end gap-1.5 md:gap-2">
-                                @if ($capabilities->files)
-                                    <label class="grid size-10 shrink-0 cursor-pointer place-items-center rounded-full text-label hover:bg-fill-pressed focus-within:ring-2 focus-within:ring-tint" x-tooltip="{{ __('Attach a file') }}">
+                                <div class="relative shrink-0" x-data="{ open: false }" x-on:click.outside="open = false" x-on:keydown.escape="open = false">
+                                    <button type="button" x-on:click="open = ! open" x-bind:aria-expanded="open.toString()" aria-haspopup="menu"
+                                            aria-label="{{ __('Attach') }}" x-tooltip="{{ __('Attach') }}"
+                                            class="grid size-10 place-items-center rounded-full text-label hover:bg-fill-pressed focus:outline-none focus-visible:ring-2 focus-visible:ring-tint"
+                                            x-bind:class="open ? 'bg-fill-pressed' : ''" data-chat-attach-menu>
                                         <x-icon name="paper-clip" class="size-6" aria-hidden="true" />
-                                        <input type="file" multiple wire:model="attachments" class="sr-only" data-chat-attach aria-label="{{ __('Attach a file') }}" />
-                                    </label>
-                                @endif
-                                <x-whatsapp.chat-action icon="sparkles" :title="__('Write with AI')" wire:click="startDraft" data-chat-draft />
-                                {{-- The dialogs open in the page: asking the server would send the screen again. --}}
-                                <x-whatsapp.chat-action icon="clock" :title="__('Schedule')" x-on:click="$wire.scheduleBody = $wire.text; $wire.showSchedule = true" data-chat-schedule />
-                                @if ($capabilities->polls)
-                                    <x-whatsapp.chat-action icon="chart-bar" :title="__('Poll')" x-on:click="$dispatch('chat-poll-open'); $wire.showPoll = true" data-chat-poll-open />
-                                @endif
+                                    </button>
+                                    @if ($capabilities->files)
+                                        <input id="chats-attach" type="file" multiple wire:model="attachments" class="sr-only" x-on:change="open = false" data-chat-attach aria-label="{{ __('Attach a file') }}" />
+                                    @endif
+                                    <div x-show="open" x-cloak x-transition.origin.bottom.left role="menu"
+                                         class="absolute bottom-12 left-0 z-30 flex w-60 flex-col rounded-[1.25rem] bg-chat-bubble-in p-2 text-chat-text shadow-lg ring-1 ring-separator">
+                                        @if ($capabilities->files)
+                                            <label for="chats-attach" role="menuitem" class="flex cursor-pointer items-center gap-3 rounded-control px-3 py-2.5 text-[0.9375rem] hover:bg-fill">
+                                                <x-icon name="document" class="size-5 text-chat-accent" aria-hidden="true" />{{ __('Attach a file') }}
+                                            </label>
+                                        @endif
+                                        <button type="button" role="menuitem" class="flex items-center gap-3 rounded-control px-3 py-2.5 text-left text-[0.9375rem] hover:bg-fill"
+                                                x-on:click="open = false; $wire.startDraft()" data-chat-draft>
+                                            <x-icon name="sparkles" class="size-5 text-chat-accent" aria-hidden="true" />{{ __('Write with AI') }}
+                                        </button>
+                                        <button type="button" role="menuitem" class="flex items-center gap-3 rounded-control px-3 py-2.5 text-left text-[0.9375rem] hover:bg-fill"
+                                                x-on:click="open = false; $wire.scheduleBody = $wire.text; $wire.showSchedule = true" data-chat-schedule>
+                                            <x-icon name="clock" class="size-5 text-chat-accent" aria-hidden="true" />{{ __('Schedule message') }}
+                                        </button>
+                                        @if ($capabilities->polls)
+                                            <button type="button" role="menuitem" class="flex items-center gap-3 rounded-control px-3 py-2.5 text-left text-[0.9375rem] hover:bg-fill"
+                                                    x-on:click="open = false; $dispatch('chat-poll-open'); $wire.showPoll = true" data-chat-poll-open>
+                                                <x-icon name="chart-bar" class="size-5 text-chat-accent" aria-hidden="true" />{{ __('Poll') }}
+                                            </button>
+                                        @endif
+                                    </div>
+                                </div>
 
                                 <textarea wire:model="text" rows="1" placeholder="{{ __('Type a message') }}" maxlength="{{ \App\Actions\Chats\SendChatMessage::MAX_LENGTH }}"
                                           x-data="{ grow() { $el.style.height = 'auto'; $el.style.height = Math.min($el.scrollHeight, 160) + 'px' } }" x-init="grow()" x-on:input="grow()"
                                           x-on:keydown.enter.prevent="if (! $event.shiftKey) { $el.form.requestSubmit() } else { $el.value += '\n'; $el.dispatchEvent(new Event('input')) }"
-                                          class="block max-h-40 min-h-10 w-full resize-none rounded-control border-0 bg-chat-bubble-in px-3 py-2.5 text-[0.9375rem] text-chat-text placeholder:text-chat-meta focus:ring-2 focus:ring-tint focus:outline-none"
+                                          class="block max-h-40 min-h-10 min-w-0 flex-1 resize-none rounded-control border-0 bg-chat-bubble-in px-3 py-2.5 text-[0.9375rem] text-chat-text placeholder:text-chat-meta focus:ring-2 focus:ring-tint focus:outline-none"
                                           data-chat-text></textarea>
 
-                                <button type="submit" class="grid size-10 shrink-0 place-items-center rounded-full bg-chat-accent text-on-tint hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-tint disabled:opacity-50"
-                                        wire:loading.attr="disabled" wire:target="send, attachments" aria-label="{{ __('Send') }}" x-tooltip="{{ __('Send') }}" data-chat-send>
-                                    <x-icon name="paper-airplane" solid class="size-5" aria-hidden="true" />
-                                </button>
+                                <div class="flex shrink-0 items-center gap-1" @if ($capabilities->files) x-data="voiceRecorder('voiceNote', 'sendVoice')" @else x-data="{ recording: false }" @endif data-chat-voice>
+                                    @if ($capabilities->files)
+                                        <template x-if="recording">
+                                            <div class="flex items-center gap-1">
+                                                <x-whatsapp.chat-action icon="trash" :title="__('Discard')" x-on:click="cancel()" data-chat-voice-cancel />
+                                                <span class="flex items-center gap-1.5 px-1 text-sm tabular-nums text-danger" aria-live="polite">
+                                                    <span class="size-2 animate-pulse rounded-full bg-danger"></span>
+                                                    <span x-text="elapsed"></span>
+                                                </span>
+                                                <button type="button" x-on:click="stop()" aria-label="{{ __('Send the voice note') }}" x-tooltip="{{ __('Send the voice note') }}"
+                                                        class="grid size-10 place-items-center rounded-full bg-chat-accent text-on-tint hover:opacity-90" data-chat-voice-send>
+                                                    <x-icon name="paper-airplane" solid class="size-5" aria-hidden="true" />
+                                                </button>
+                                            </div>
+                                        </template>
+                                        <button type="button" x-show="! recording && ! ($wire.text ?? '').trim() && {{ $attachments === [] ? 'true' : 'false' }}" x-on:click="start()"
+                                                aria-label="{{ __('Record a voice note') }}" x-tooltip="{{ __('Record a voice note') }}"
+                                                class="grid size-10 place-items-center rounded-full bg-chat-accent text-on-tint hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-tint"
+                                                wire:loading.attr="disabled" wire:target="sendVoice, voiceNote" data-chat-voice-record>
+                                            <x-icon name="microphone" class="size-5" wire:loading.remove wire:target="sendVoice, voiceNote" aria-hidden="true" />
+                                            <x-icon name="arrow-path" class="size-5 animate-spin" wire:loading wire:target="sendVoice, voiceNote" aria-hidden="true" />
+                                        </button>
+                                    @endif
+                                    <button type="submit" @if ($capabilities->files) x-show="! recording && (($wire.text ?? '').trim() || {{ $attachments === [] ? 'false' : 'true' }})" x-cloak @endif
+                                            class="grid size-10 place-items-center rounded-full bg-chat-accent text-on-tint hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-tint disabled:opacity-50"
+                                            wire:loading.attr="disabled" wire:target="send, attachments" aria-label="{{ __('Send') }}" x-tooltip="{{ __('Send') }}" data-chat-send>
+                                        <x-icon name="paper-airplane" solid class="size-5" aria-hidden="true" />
+                                    </button>
+                                    @if ($capabilities->files)
+                                        <p x-show="failed" x-cloak role="alert" class="max-w-32 text-xs text-danger">{{ __('The browser did not let Jarvis use the microphone.') }}</p>
+                                    @endif
+                                </div>
                             </div>
+                            @error('voiceNote') <p class="text-sm text-danger">{{ $message }}</p> @enderror
                         </form>
                     @else
                         <p class="bg-chat-panel px-4 py-3 text-center text-sm text-secondary-label" data-chat-read-only>{{ __('This conversation is read only here.') }}</p>
@@ -635,6 +695,8 @@
             </div>
         </form>
     </x-modal>
+
+    <livewire:chats.scheduled-message-editor />
 
     <x-modal wire="showDraft" :title="__('Write with AI')">
         <form wire:submit="writeDraft" class="flex flex-col gap-5" novalidate data-chat-draft-form>

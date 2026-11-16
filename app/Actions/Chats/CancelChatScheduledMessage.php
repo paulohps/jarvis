@@ -13,7 +13,7 @@ use Illuminate\Validation\ValidationException;
  */
 final readonly class CancelChatScheduledMessage
 {
-    use AuthorizesChats;
+    use ManagesChatScheduledMessages;
 
     /**
      * @throws AuthorizationException
@@ -21,15 +21,7 @@ final readonly class CancelChatScheduledMessage
      */
     public function __invoke(User $actor, ChatScheduledMessage $scheduled): ChatScheduledMessage
     {
-        $this->authorizeChats($actor);
-
-        if ($scheduled->user_id !== $actor->id) {
-            throw new AuthorizationException(__('This scheduled message is not yours.'));
-        }
-
-        if (! $scheduled->isPending()) {
-            throw ValidationException::withMessages(['scheduled' => __('This message was already sent or cancelled.')]);
-        }
+        $this->authorizeScheduled($actor, $scheduled);
 
         $scheduled->forceFill(['cancelled_at' => now()])->save();
         $scheduled->recurrence?->update(['is_paused' => true]);

@@ -30,6 +30,11 @@ use Throwable;
  */
 final readonly class SendChatScheduledMessage
 {
+    /**
+     * How many of its earlier sendings the AI reads, not to repeat them.
+     */
+    public const int EARLIER_SENDINGS = 5;
+
     public function __construct(
         private SendChatMessage $send,
         private SendChatPoll $sendPoll,
@@ -81,8 +86,16 @@ final readonly class SendChatScheduledMessage
      */
     private function write(ChatScheduledMessage $scheduled, ChatConversation $conversation): string
     {
+        $earlier = $scheduled->deliveries()
+            ->where('status', ChatScheduledDelivery::SENT)
+            ->whereNotNull('body')
+            ->latest('slot_at')
+            ->limit(self::EARLIER_SENDINGS)
+            ->pluck('body')
+            ->all();
+
         $text = ChatReplyAgent::forUser($scheduled->user, $this->registry->for($conversation))
-            ->writeScheduled($conversation, (string) $scheduled->ai_prompt);
+            ->writeScheduled($conversation, (string) $scheduled->ai_prompt, $scheduled->thread_id, array_values($earlier));
 
         if ($text === '') {
             throw new RuntimeException('The AI wrote an empty message.');

@@ -46,13 +46,14 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $cancelled_at
  * @property Carbon|null $failed_at
  * @property string|null $error
+ * @property Carbon|null $paused_until nothing repeating goes out before it (PauseChatScheduledMessage)
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read ChatConversation $conversation
  * @property-read User $user
  * @property-read Collection<int, ChatScheduledDelivery> $deliveries
  */
-#[Fillable(['chat_conversation_id', 'user_id', 'body', 'ai_prompt', 'poll', 'thread_id', 'send_at', 'sent_at', 'cancelled_at', 'failed_at', 'error'])]
+#[Fillable(['chat_conversation_id', 'user_id', 'body', 'ai_prompt', 'poll', 'thread_id', 'send_at', 'sent_at', 'cancelled_at', 'failed_at', 'error', 'paused_until'])]
 class ChatScheduledMessage extends Model implements Schedulable
 {
     /** @use HasFactory<ChatScheduledMessageFactory> */
@@ -78,6 +79,7 @@ class ChatScheduledMessage extends Model implements Schedulable
             'cancelled_at' => 'datetime',
             'failed_at' => 'datetime',
             'poll' => 'array',
+            'paused_until' => 'datetime',
         ];
     }
 
@@ -125,11 +127,37 @@ class ChatScheduledMessage extends Model implements Schedulable
     }
 
     /**
-     * When it goes next: the recurrence's next run, or `send_at`.
+     * When it goes next: the recurrence's next run, or `send_at`. None while
+     * paused until resumed.
      */
     public function nextSendAt(): ?CarbonInterface
     {
+        if ($this->isPausedUntilResumed()) {
+            return null;
+        }
+
         return $this->recurrence !== null ? $this->recurrence->next_run_at : $this->send_at;
+    }
+
+    /**
+     * Paused until the user resumes it: its recurrence does not run.
+     */
+    public function isPausedUntilResumed(): bool
+    {
+        return $this->recurrence?->is_paused === true && $this->cancelled_at === null;
+    }
+
+    /**
+     * Paused until a date still ahead.
+     */
+    public function isPausedForAWhile(): bool
+    {
+        return $this->paused_until !== null && $this->paused_until->isFuture();
+    }
+
+    public function isPaused(): bool
+    {
+        return $this->isPausedUntilResumed() || $this->isPausedForAWhile();
     }
 
     /**

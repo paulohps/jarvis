@@ -15,13 +15,15 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\On;
 use Livewire\Component;
 
 /**
  * The messages the user scheduled on the chat screen, of every channel
  * switched on for them, the soonest first: to which conversation, when
- * next, whether it repeats, the text or what the AI is asked to write,
- * each opening its conversation or cancelled here. Scheduled in a
+ * next, whether it repeats or is paused, the text or what the AI is asked
+ * to write, each opening its dialog (ScheduledMessageEditor) to change,
+ * pause, skip or cancel it. Scheduled in a
  * conversation (ChatsPage); the ones of the WhatsApp screen stay on its
  * own list, linked from here.
  *
@@ -52,6 +54,12 @@ class ScheduledMessages extends Component
             ->soonestFirst()
             ->limit(self::SHOWN)
             ->get();
+    }
+
+    #[On('chat-scheduled-changed')]
+    public function refreshScheduled(): void
+    {
+        unset($this->scheduled);
     }
 
     public function cancel(string $scheduledId, CancelChatScheduledMessage $cancel): void
