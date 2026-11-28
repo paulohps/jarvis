@@ -283,6 +283,12 @@ Every integration is optional. Leave its variables empty and the related feature
 
 The `evolution-api` service (in `compose.yaml` and in production) uses the app's PostgreSQL, in the `evolution_api` schema, and Redis database 6.
 
+It is built from [`.deploy/evolution`](.deploy/evolution): the Evolution API 2.3.7, pinned by digest, with a fix for a [Baileys bug](https://github.com/WhiskeySockets/Baileys/issues/2553) that keeps a connected number online, so its phone stops getting push notifications. After a change there, rebuild it:
+
+```bash
+./vendor/bin/sail up -d --build evolution-api
+```
+
 1. Set `EVOLUTION_API_KEY` and `EVOLUTION_WEBHOOK_SECRET` to random values.
 2. Connect a number from the WhatsApp screen with a QR code or a pairing code. Jarvis creates the Evolution instance and registers its webhook by itself.
 
@@ -377,7 +383,7 @@ GitHub Actions ([`.github/workflows/tests.yml`](.github/workflows/tests.yml)) ru
   - `web` — the app, behind your domain, container port 8080
   - `reverb` — WebSockets, on its own subdomain
   - `horizon`, `scheduler`
-  - `gotenberg`, `evolution-api`
+  - `gotenberg`, `evolution-api` (built from `.deploy/evolution`, see [Evolution API](#evolution-api-whatsapp))
 
   PostgreSQL and Redis run as separate services.
 - **On boot**, every container caches the config, routes and events. Only `web` (`RUN_MIGRATIONS=true`) migrates, refreshes the lookups, provisions the notification types and caches the views. The other services wait until `web` is healthy.

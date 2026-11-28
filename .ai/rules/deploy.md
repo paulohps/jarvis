@@ -30,6 +30,9 @@ The FrankenPHP base image ships a Caddy-admin healthcheck (`:2019`). `reverb` ov
 ## Services and networks
 Everything joins the external `dokploy-network`. PostgreSQL and Redis are separate Dokploy services (`DB_HOST`/`REDIS_HOST` = their internal names). `gotenberg` (`gotenberg/gotenberg:8`) and `evolution-api` run in the compose without public domains; Evolution uses the same PostgreSQL (schema `evolution_api`) and Redis db 6, with `DATABASE_SAVE_DATA_NEW_MESSAGE/HISTORIC=true`, mirroring `compose.yaml`. Domains: app → `web:8080`, WebSocket subdomain → `reverb:8080` (TLS at Traefik, `REVERB_PORT=443`, `REVERB_SCHEME=https`; server listens with `REVERB_SERVER_HOST=0.0.0.0`, `REVERB_SERVER_PORT=8080`).
 
+## The Evolution API is a patched build
+`.deploy/evolution/Dockerfile` builds the `evolution-api` service of both composes (`jarvis-evolution-api` in production, `sail-evolution-api` in Sail): the official 2.3.7 image pinned by digest, plus `patch-baileys-presence.js`. Without the patch, Baileys 7.0.0-rc.9 sends a typeless `<presence/>` (read as "available") on every partial `creds.update`, and the linked phone stops getting push notifications, even with `alwaysOnline` off. Never point a compose back at `evoapicloud/evolution-api` directly. To upgrade, change the digest and check whether the new Baileys still needs the patch: the build fails when the code it replaces is not there.
+
 ## Shared storage across containers
 Invoice PDFs are rendered by Horizon and served by web, so the private disk must be shared: production sets `FILESYSTEM_PRIVATE_DISK=r2-private` and `FILESYSTEM_MEDIA_DISK=r2-public` (`R2_*` vars in `config/filesystems.php`). The `storage_public` volume is mounted only on `web` and `horizon`. Never rely on container-local `storage/app/private` in production.
 

@@ -44,3 +44,4 @@ phpunit.xml
 phpstan.neon
 compose.yaml
 *.md
+.deploy/evolution
