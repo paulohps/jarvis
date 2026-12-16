@@ -9,6 +9,7 @@
     $timezone = auth()->user()->timezone;
     $conversation = $this->conversation;
     $capabilities = $this->capabilities;
+    $whatsappChat = $this->whatsappChat;
     $priorityPalette = $this->priorityPalette;
     $canRemind = auth()->user()->can('access-module', \App\Models\Module::REMINDERS);
     $quickReactions = $capabilities?->reactionEmojis === null ? \App\Livewire\Chats\ChatsPage::QUICK_REACTIONS : array_values(array_intersect(\App\Livewire\Chats\ChatsPage::QUICK_REACTIONS, $capabilities->reactionEmojis));
@@ -165,7 +166,9 @@
                 </div>
                 <x-whatsapp.chat-action icon="chevron-left" :title="__('Back')" class="md:hidden" wire:click="closeConversation" data-chat-back />
 
-                <div class="flex min-w-0 flex-1 items-center gap-3">
+                {{-- A WhatsApp conversation opens its contact's or group's details, as the WhatsApp screen does. --}}
+                <{{ $whatsappChat === null ? 'div' : 'button' }} @if ($whatsappChat !== null) type="button" wire:click="openInfo('{{ \App\Livewire\Whatsapp\ChatInfo::TAB_DETAILS }}')" aria-label="{{ $conversation->isDirect() ? __('Contact info') : __('Group info') }}" data-chat-open-details @endif
+                     class="flex min-w-0 flex-1 items-center gap-3 rounded-control text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-tint">
                     <x-whatsapp.avatar :name="$conversation->displayName()" :picture="$conversation->picture_url" wire:key="avatar-{{ $conversation->friendly_id }}" />
                     <span class="flex min-w-0 flex-1 flex-col">
                         <span class="flex items-center gap-2 truncate font-semibold text-label" data-chat-title>
@@ -191,7 +194,7 @@
                             <span class="truncate">{{ implode(' · ', $subtitle) }}</span>
                         </span>
                     </span>
-                </div>
+                </{{ $whatsappChat === null ? 'div' : 'button' }}>
 
                 <div class="flex shrink-0 items-center gap-1">
                     @if ($capabilities?->externalLink && ($externalUrl = app(\App\Services\Chats\ChatProviderRegistry::class)->for($conversation)->externalUrl($conversation)) !== null)
@@ -201,10 +204,29 @@
                         </a>
                     @endif
 
+                    @if ($whatsappChat !== null)
+                        <x-whatsapp.chat-action icon="magnifying-glass" :title="__('Search in the chat')" wire:click="openInfo('{{ \App\Livewire\Whatsapp\ChatInfo::TAB_SEARCH }}')" data-chat-open-search />
+                    @endif
+
                     <div class="relative" x-data="{ open: false }" x-on:click.outside="open = false" x-on:keydown.escape="open = false" data-chat-more-actions>
                         <x-whatsapp.chat-action icon="ellipsis-vertical" :title="__('More actions')" x-on:click="open = ! open" aria-haspopup="menu" x-bind:aria-expanded="open.toString()" />
                         <div x-show="open" x-cloak x-transition.opacity.duration.100ms role="menu" x-on:click="open = false"
-                             class="absolute top-full right-0 z-40 mt-1 flex w-64 flex-col rounded-card bg-secondary-grouped-background p-1.5 text-label shadow-lg ring-1 ring-separator">
+                             class="absolute top-full right-0 z-40 mt-1 flex max-h-[calc(100dvh-5rem)] w-64 flex-col overflow-y-auto rounded-card bg-secondary-grouped-background p-1.5 text-label shadow-lg ring-1 ring-separator">
+                            @if ($whatsappChat !== null)
+                                <button type="button" role="menuitem" class="{{ $menuItem }}" wire:click="openInfo('{{ \App\Livewire\Whatsapp\ChatInfo::TAB_DETAILS }}')" data-chat-open-info>
+                                    <x-icon name="information-circle" class="size-5 text-secondary-label" aria-hidden="true" />{{ $conversation->isDirect() ? __('Contact info') : __('Group info') }}
+                                </button>
+                                <button type="button" role="menuitem" class="{{ $menuItem }}" wire:click="openInfo('{{ \App\Livewire\Whatsapp\ChatInfo::TAB_STARRED }}')" data-chat-open-starred>
+                                    <x-icon name="star" class="size-5 text-secondary-label" aria-hidden="true" />{{ __('Starred messages') }}
+                                </button>
+                                <button type="button" role="menuitem" class="{{ $menuItem }}" wire:click="openInfo('{{ \App\Livewire\Whatsapp\ChatInfo::TAB_MEDIA }}')" data-chat-open-media>
+                                    <x-icon name="photo" class="size-5 text-secondary-label" aria-hidden="true" />{{ __('Media, documents and links') }}
+                                </button>
+                                <a href="{{ $this->whatsappScreenUrl() }}" role="menuitem" class="{{ $menuItem }}" data-chat-whatsapp-screen>
+                                    <x-icon name="chat-bubble-left-right" class="size-5 text-secondary-label" aria-hidden="true" />{{ __('Open on the WhatsApp screen') }}
+                                </a>
+                                <div class="my-1 border-t border-separator"></div>
+                            @endif
                             <button type="button" role="menuitem" class="{{ $menuItem }}" wire:click="togglePin('{{ $conversation->friendly_id }}')" data-chat-pin>
                                 <x-icon name="bookmark" class="size-5 text-secondary-label" aria-hidden="true" />{{ $conversation->isPinned() ? __('Unpin') : __('Pin') }}
                             </button>
@@ -303,7 +325,8 @@
                         received() { if (this.atBottom) { this.toBottom() } },
                      }"
                      x-init="toBottom()"
-                     x-on:chat-opened.window="toBottom()" x-on:chat-sent.window="toBottom(true)" x-on:chat-received.window="received()">
+                     x-on:chat-opened.window="toBottom()" x-on:chat-sent.window="toBottom(true)" x-on:chat-received.window="received()"
+                     x-on:chat-scroll-to.window="$nextTick(() => requestAnimationFrame(() => { const row = scroller().querySelector(`[data-chat-message='${$event.detail.messageId}']`); if (row) { row.scrollIntoView({ block: 'center' }); row.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 900 }) } }))">
                     <button type="button" x-show="! atBottom" x-cloak x-transition.opacity x-on:click="toBottom(true)"
                             aria-label="{{ __('Go to the latest messages') }}" x-tooltip="{{ __('Go to the latest messages') }}"
                             class="absolute right-4 bottom-4 z-20 grid size-11 place-items-center rounded-full bg-chat-bubble-in text-chat-meta shadow-lg ring-1 ring-separator hover:text-chat-text focus:outline-none focus-visible:ring-2 focus-visible:ring-tint"
@@ -497,6 +520,12 @@
             </div>
         @endif
     </main>
+
+    @if ($whatsappChat !== null)
+        <x-slide wire="showInfo" size="md" :title="$conversation->displayName()">
+            <livewire:whatsapp.chat-info :chat-id="$whatsappChat->friendly_id" :tab="$infoTab" :with-chat-tools="false" :key="'chat-info-'.$whatsappChat->friendly_id" />
+        </x-slide>
+    @endif
 
     {{-- Dialogs --}}
     <x-modal wire="showNickname" :title="__('Nickname')">

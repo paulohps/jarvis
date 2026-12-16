@@ -44,37 +44,39 @@
             @endif
 
             @if ($message->isDeleted())
-                <p class="flex items-center gap-1 text-sm text-chat-meta italic" data-chat-deleted>
+                <p class="mb-0.5 flex items-center gap-1 text-xs font-semibold text-danger italic"
+                   x-tooltip="{{ __('Deleted on the channel :when. Jarvis kept what it said.', ['when' => $message->deletedAt->setTimezone($timezone)->isoFormat('lll')]) }}"
+                   data-chat-deleted>
                     <x-icon name="no-symbol" class="size-4" aria-hidden="true" />{{ __('Message deleted') }}
                 </p>
-            @else
-                @if ($message->html !== '')
-                    <div class="chat-body break-words whitespace-pre-wrap" data-chat-body>{!! $message->html !!}</div>
-                @endif
-
-                @foreach ($message->files as $file)
-                    <div wire:key="file-{{ $message->id }}-{{ $file->id }}" class="mt-1" data-chat-file="{{ $file->id }}" data-chat-file-kind="{{ $file->kind }}">
-                        @if ($file->kind === 'image' && $file->url !== null)
-                            <a href="{{ $file->url }}" target="_blank" rel="noopener" class="block">
-                                <img src="{{ $file->url }}" alt="{{ $file->name }}" loading="lazy" class="block max-h-[338px] min-h-16 max-w-full rounded-control bg-fill object-contain" />
-                            </a>
-                        @elseif ($file->url !== null)
-                            <a href="{{ $file->url }}" target="_blank" rel="noopener"
-                               class="flex items-center gap-2 rounded-control bg-fill px-2 py-1.5 text-sm text-chat-text hover:bg-fill-pressed focus:outline-none focus-visible:ring-2 focus-visible:ring-tint">
-                                <x-icon :name="match ($file->kind) { 'video' => 'video-camera', 'audio' => 'microphone', default => 'document' }" class="size-5 shrink-0 text-chat-meta" aria-hidden="true" />
-                                <span class="min-w-0 flex-1 truncate">{{ $file->name }}</span>
-                                @if ($file->size !== null)
-                                    <span class="shrink-0 text-xs text-chat-meta">{{ \Illuminate\Support\Number::fileSize($file->size) }}</span>
-                                @endif
-                            </a>
-                        @else
-                            <p class="flex items-center gap-2 text-sm text-chat-meta">
-                                <x-icon name="document" class="size-5 shrink-0" aria-hidden="true" />{{ $file->name }} · {{ __('Open it on the channel') }}
-                            </p>
-                        @endif
-                    </div>
-                @endforeach
             @endif
+
+            @if ($message->html !== '')
+                <div class="chat-body break-words whitespace-pre-wrap" data-chat-body>{!! $message->html !!}</div>
+            @endif
+
+            @foreach ($message->files as $file)
+                <div wire:key="file-{{ $message->id }}-{{ $file->id }}" class="mt-1" data-chat-file="{{ $file->id }}" data-chat-file-kind="{{ $file->kind }}">
+                    @if ($file->kind === 'image' && $file->url !== null)
+                        <a href="{{ $file->url }}" target="_blank" rel="noopener" class="block">
+                            <img src="{{ $file->url }}" alt="{{ $file->name }}" loading="lazy" class="block max-h-[338px] min-h-16 max-w-full rounded-control bg-fill object-contain" />
+                        </a>
+                    @elseif ($file->url !== null)
+                        <a href="{{ $file->url }}" target="_blank" rel="noopener"
+                           class="flex items-center gap-2 rounded-control bg-fill px-2 py-1.5 text-sm text-chat-text hover:bg-fill-pressed focus:outline-none focus-visible:ring-2 focus-visible:ring-tint">
+                            <x-icon :name="match ($file->kind) { 'video' => 'video-camera', 'audio' => 'microphone', default => 'document' }" class="size-5 shrink-0 text-chat-meta" aria-hidden="true" />
+                            <span class="min-w-0 flex-1 truncate">{{ $file->name }}</span>
+                            @if ($file->size !== null)
+                                <span class="shrink-0 text-xs text-chat-meta">{{ \Illuminate\Support\Number::fileSize($file->size) }}</span>
+                            @endif
+                        </a>
+                    @else
+                        <p class="flex items-center gap-2 text-sm text-chat-meta">
+                            <x-icon name="document" class="size-5 shrink-0" aria-hidden="true" />{{ $file->name }} · {{ __('Open it on the channel') }}
+                        </p>
+                    @endif
+                </div>
+            @endforeach
 
             <p class="mt-0.5 flex items-center justify-end gap-1 text-[0.6875rem] text-chat-meta">
                 @if ($message->editedAt !== null && ! $message->isDeleted())

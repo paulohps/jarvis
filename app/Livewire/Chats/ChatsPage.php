@@ -30,10 +30,12 @@ use App\Events\NotificationCreated;
 use App\Exceptions\AiAnswerCutShort;
 use App\Exceptions\AiProviderNotConfigured;
 use App\Livewire\Forms\RecurrencePicker;
+use App\Livewire\Whatsapp\ChatInfo;
 use App\Models\ChatConversation;
 use App\Models\ChatProvider;
 use App\Models\ChatScheduledMessage;
 use App\Models\ChatTag;
+use App\Models\Module;
 use App\Models\RecurrenceFrequency;
 use App\Models\Reminder;
 use App\Models\User;
@@ -83,6 +85,11 @@ use Throwable;
  *   person's conversations across channels, reminders (with the
  *   `reminders` module), scheduled messages and a message drafted by the
  *   AI in the user's style.
+ * - A WhatsApp conversation also opens the WhatsApp screen's side panel
+ *   (ChatInfo): the contact's or group's details and settings, search in
+ *   it, its starred messages and its media; a message picked there is
+ *   loaded and scrolled to. What only the WhatsApp screen has is a link
+ *   away (`whatsappScreenUrl()`).
  * - `ChatConversationUpdated` on the user's private channel reloads the
  *   list and the open conversation.
  *
@@ -96,6 +103,7 @@ use Throwable;
  * @property-read Collection<int, Reminder> $conversationReminders
  * @property-read Collection<int, ChatScheduledMessage> $scheduled
  * @property-read Collection<int, ChatConversation> $linkCandidates
+ * @property-read WhatsappTarget|null $whatsappChat
  */
 #[Layout('layouts::chat')]
 class ChatsPage extends Component
@@ -230,6 +238,12 @@ class ChatsPage extends Component
 
     public bool $showEmoji = false;
 
+    /** Whether the WhatsApp side panel of the open conversation shows (ChatInfo). */
+    public bool $showInfo = false;
+
+    /** The tab the side panel opens on (ChatInfo::TABS). */
+    public string $infoTab = ChatInfo::TAB_DETAILS;
+
     #[Locked]
     public ?string $emojiMessageId = null;
 
@@ -263,6 +277,7 @@ class ChatsPage extends Component
             "{$channel},.chat.conversations.triaged" => 'conversationsTriaged',
             "{$channel},.whatsapp.chats.triaged" => 'accountSynced',
             'chat-scheduled-changed' => 'scheduledChanged',
+            'whatsapp-show-message' => 'showMessage',
         ];
     }
 
@@ -451,15 +466,76 @@ class ChatsPage extends Component
         return $this->user()->whatsappPriorityColors();
     }
 
+    /**
+     * The WhatsApp chat behind the open conversation, when it is one and the
+     * user has the WhatsApp module (its side panel and screen need it).
+     */
+    #[Computed]
+    public function whatsappChat(): ?WhatsappTarget
+    {
+        $conversable = $this->conversation?->conversable;
+
+        return $conversable instanceof WhatsappTarget && $this->user()->can('access-module', Module::WHATSAPP) ? $conversable : null;
+    }
+
+    /**
+     * The open conversation on the WhatsApp screen, for what only it has
+     * (replying to a message, forwarding, starring, message info…).
+     */
+    public function whatsappScreenUrl(): ?string
+    {
+        $chat = $this->whatsappChat;
+
+        return $chat === null ? null : route('whatsapp.chat', ['account' => $chat->account->friendly_id, 'chat' => $chat->friendly_id]);
+    }
+
+    /**
+     * Opens the WhatsApp side panel of the open conversation on a tab.
+     */
+    public function openInfo(string $tab = ChatInfo::TAB_DETAILS): void
+    {
+        if ($this->whatsappChat === null) {
+            return;
+        }
+
+        $this->infoTab = in_array($tab, ChatInfo::TABS, true) ? $tab : ChatInfo::TAB_DETAILS;
+        $this->showInfo = true;
+        $this->dispatch('whatsapp-info-tab', tab: $this->infoTab);
+    }
+
+    /**
+     * A message picked in the side panel: loads the conversation as far
+     * back as it is and scrolls to it.
+     */
+    public function showMessage(string $messageId): void
+    {
+        $chat = $this->whatsappChat;
+        $message = $chat?->chatMessages()->where('friendly_id', $messageId)->first();
+
+        if ($chat === null || $message === null) {
+            return;
+        }
+
+        $newer = $chat->chatMessages()
+            ->where(fn (Builder $query) => $query->where('sent_at', '>', $message->sent_at)
+                ->orWhere(fn (Builder $query) => $query->where('sent_at', $message->sent_at)->where('id', '>=', $message->id)))
+            ->count();
+
+        $this->messageLimit = max($this->messageLimit, (int) ceil(($newer + 5) / self::MESSAGES_PER_PAGE) * self::MESSAGES_PER_PAGE);
+        $this->showInfo = false;
+        unset($this->messages);
+        $this->dispatch('chat-scroll-to', messageId: $messageId);
+    }
+
     public function openConversation(string $conversationId): void
     {
         $this->conversationId = $conversationId;
         $this->threadId = '';
         $this->messageLimit = self::MESSAGES_PER_PAGE;
-        $this->reset('text', 'attachments', 'threadText', 'notice', 'error', 'selected', 'draft');
+        $this->reset('text', 'attachments', 'threadText', 'notice', 'error', 'selected', 'draft', 'showInfo');
         $this->resetRecurrence($this->scheduleRecurrence);
         $this->resetRecurrence($this->pollRecurrence);
-        unset($this->conversation, $this->capabilities, $this->messages, $this->thread);
+        unset($this->conversation, $this->capabilities, $this->messages, $this->thread, $this->whatsappChat);
 
         if ($this->conversation !== null && $this->conversation->isUnread()) {
             $this->markRead($this->conversation);
@@ -473,8 +549,8 @@ class ChatsPage extends Component
     {
         $this->conversationId = null;
         $this->threadId = '';
-        $this->reset('text', 'attachments', 'threadText', 'notice', 'error', 'selected');
-        unset($this->conversation, $this->capabilities, $this->messages, $this->thread);
+        $this->reset('text', 'attachments', 'threadText', 'notice', 'error', 'selected', 'showInfo');
+        unset($this->conversation, $this->capabilities, $this->messages, $this->thread, $this->whatsappChat);
     }
 
     public function filterByTag(string $tagId): void

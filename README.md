@@ -24,6 +24,7 @@ The interface is available in English and Brazilian Portuguese (`en`, `pt_BR`).
 - [Background processes](#background-processes)
 - [Mobile apps](#mobile-apps)
 - [API](#api)
+- [MCP server](#mcp-server)
 - [Tests and code quality](#tests-and-code-quality)
 - [Deploying to production](#deploying-to-production)
 - [Working with AI agents](#working-with-ai-agents)
@@ -352,6 +353,23 @@ The apps ship pointing at the defaults in `apps/ios/Config/Base.xcconfig` and `a
 - The contract is [`docs/api/v1.yaml`](docs/api/v1.yaml) (OpenAPI 3.1). `ApiSurfaceTest` checks the contract against the registered routes in both directions, so a route missing from the contract, or the other way round, fails the tests.
 - Every resource uses friendly IDs (`usr_…`, `wtgt_…`), never numeric ids. Errors share one format.
 - The webhooks live at `/api/v1/webhooks/evolution` and `/api/v1/webhooks/slack`.
+
+## MCP server
+
+AI agents (a scheduled agent, Claude, an IDE) can act as a user through Jarvis's [MCP](https://modelcontextprotocol.io) server, built on [Laravel MCP](https://laravel.com/docs/mcp):
+
+- Endpoint: `POST /mcp` (streamable HTTP), registered in [`routes/ai.php`](routes/ai.php), server [`app/Mcp/Servers/JarvisServer.php`](app/Mcp/Servers/JarvisServer.php).
+- Authentication: `Authorization: Bearer <token>`, a Sanctum token issued for the user by `php artisan jarvis:mcp-token you@example.com --name=flight-alerts` (shown once; `--revoke` deletes it). Throttled like the API.
+- Tools (only for users with the chats module):
+  - `list-conversations`: finds conversations on every channel by name, nickname, linked contact or phone number.
+  - `send-message`: sends one text, as the user, to up to 10 conversations; reports what was sent and what failed.
+- Every tool calls the same Actions as the screens and the API, so module and channel access rules apply unchanged. New features plug in as tools under `app/Mcp/Tools/<Area>/`.
+
+Claude Code example:
+
+```bash
+claude mcp add --transport http jarvis https://jarvis.example.com/mcp --header "Authorization: Bearer <token>"
+```
 
 ## Tests and code quality
 

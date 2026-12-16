@@ -4,6 +4,7 @@ use App\Actions\Whatsapp\PinWhatsappChat;
 use App\Actions\Whatsapp\SetWhatsappChatNickname;
 use App\Livewire\Chats\ChatChannelList;
 use App\Livewire\Chats\ChatsPage;
+use App\Livewire\Whatsapp\ChatInfo;
 use App\Models\ChatConversation;
 use App\Models\ChatProvider;
 use App\Models\ChatTag;
@@ -137,6 +138,68 @@ test('the chat screen lists the whatsapp chats with their mark, opens them and s
         ->test(ChatsPage::class, ['conversationId' => $entry->friendly_id])
         ->call('whatsappChatUpdated', ['chat_id' => $this->ana->friendly_id])
         ->assertDispatched('chat-received');
+});
+
+test('a message deleted on whatsapp keeps what it said in the chat screen, marked as deleted', function () {
+    $this->hi->update(['revoked_at' => now()->subSecond()]);
+    $photo = WhatsappChatMessage::factory()->create([
+        'whatsapp_target_id' => $this->ana->id, 'external_id' => 'PIC1', 'message_type' => 'imageMessage', 'body' => 'Olha a foto',
+        'media_mime' => 'image/jpeg', 'media_name' => 'foto.jpg', 'media_size' => 1000, 'revoked_at' => now(), 'sent_at' => now()->subSeconds(30),
+    ]);
+    $this->ana->forceFill(['last_message_at' => now()->subSeconds(30)])->save();
+    $entry = $this->ana->conversation;
+
+    Livewire::actingAs($this->owner)
+        ->test(ChatsPage::class, ['conversationId' => $entry->friendly_id])
+        ->assertSee('Oi, tudo bem?')
+        ->assertSee('Olha a foto')
+        ->assertSeeHtml("data-chat-message=\"{$photo->friendly_id}\"")
+        ->assertSeeHtml('data-chat-deleted')
+        ->assertSeeHtml('data-chat-file-kind="image"');
+
+    expect($entry->refresh()->last_message['text'])->toBe('🚫 Olha a foto');
+});
+
+test('a whatsapp conversation of the chat screen opens its details, settings and media, and the whatsapp screen', function () {
+    $entry = $this->ana->conversation;
+
+    $screen = Livewire::actingAs($this->owner)
+        ->test(ChatsPage::class, ['conversationId' => $entry->friendly_id])
+        ->assertSeeLivewire(ChatInfo::class)
+        ->assertSeeHtml('data-chat-open-details')
+        ->assertSeeHtml('data-chat-open-media')
+        ->assertSeeHtml(e(route('whatsapp.chat', ['account' => $this->account->friendly_id, 'chat' => $this->ana->friendly_id])))
+        ->call('openInfo', 'media')
+        ->assertSet('showInfo', true)
+        ->assertSet('infoTab', 'media')
+        ->assertDispatched('whatsapp-info-tab', tab: 'media');
+
+    // A message picked in the panel is loaded however far back it is.
+    WhatsappChatMessage::factory()->count(60)->create(['whatsapp_target_id' => $this->ana->id, 'sent_at' => now()]);
+
+    $screen->call('showMessage', $this->hi->friendly_id)
+        ->assertSet('showInfo', false)
+        ->assertSet('messageLimit', 100)
+        ->assertDispatched('chat-scroll-to', messageId: $this->hi->friendly_id)
+        ->assertSee('Oi, tudo bem?');
+
+    // Its details leave out the WhatsApp screen's own tags: the inbox has its own.
+    Livewire::actingAs($this->owner)
+        ->test(ChatInfo::class, ['chatId' => $this->ana->friendly_id, 'tab' => 'details', 'withChatTools' => false])
+        ->assertDontSeeHtml('data-chat-edit-tags')
+        ->assertSeeHtml('data-chat-info-row="media"');
+});
+
+test('without the whatsapp module the chat screen offers no whatsapp panel', function () {
+    $entry = $this->ana->conversation;
+    $this->owner->memberships()->sole()->modules()->detach(Module::idFor(Module::WHATSAPP));
+    $this->owner->forgetMemberships();
+
+    Livewire::actingAs($this->owner)
+        ->test(ChatsPage::class, ['conversationId' => $entry->friendly_id])
+        ->assertDontSeeHtml('data-chat-open-details')
+        ->call('openInfo', 'details')
+        ->assertSet('showInfo', false);
 });
 
 test('the api lists the whatsapp conversation with its capabilities and takes a message', function () {
