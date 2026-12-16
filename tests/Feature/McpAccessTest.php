@@ -136,6 +136,8 @@ test('the AI agents tab creates an access and shows its token inside the install
 
     expect($token)->toBeString();
     $panel->assertSeeHtml('data-mcp-issued')
+        ->assertSeeHtml('data-mcp-install-client')
+        ->assertSeeHtml('data-mcp-install-for="cursor"')
         ->assertSee('claude mcp add --transport http --scope user jarvis '.url('/mcp')." --header &quot;Authorization: Bearer {$token}&quot;", false)
         ->assertSeeHtml('data-mcp-access="'.McpAccess::query()->sole()->friendly_id.'"')
         ->call('forgetToken')

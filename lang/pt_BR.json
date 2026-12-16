@@ -1818,5 +1818,7 @@
     "No agent access reaches this conversation yet: the agent would be refused.": "Nenhum acesso de agente alcança esta conversa ainda: o agente seria recusado.",
     "Accesses that reach it: :names.": "Acessos que alcançam esta conversa: :names.",
     "Manage accesses": "Gerenciar acessos",
-    "New access to this conversation": "Novo acesso a esta conversa"
+    "New access to this conversation": "Novo acesso a esta conversa",
+    "Install on": "Instalar em",
+    "Lost it? Revoke this access and create another.": "Perdeu? Revogue esse acesso e crie outro."
 }

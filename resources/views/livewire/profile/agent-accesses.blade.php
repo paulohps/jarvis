@@ -31,7 +31,21 @@
                           x-on:click="navigator.clipboard.writeText(@js($issuedToken)); copied = true; setTimeout(() => copied = false, 1500)" />
                 <span x-show="copied" x-cloak class="text-xs text-success">{{ __('Copied') }}</span>
             </div>
-            <p class="text-secondary-label">{{ __('The instructions below already carry it. Lost it? Revoke this access and create another.') }}</p>
+            @php $installClients = $this->guide()->clients(); @endphp
+            <div class="flex flex-col gap-2 rounded-control bg-secondary-grouped-background p-3" x-data="{ client: @js($installClients[0]['key']) }" data-mcp-install>
+                <label for="mcp-install-client" class="text-sm font-semibold text-label">{{ __('Install on') }}</label>
+                <select id="mcp-install-client" x-model="client" class="rounded-control border-separator bg-fill text-sm text-label focus:border-tint focus:ring-tint" data-mcp-install-client>
+                    @foreach ($installClients as $installClient)
+                        <option value="{{ $installClient['key'] }}">{{ $installClient['name'] }}</option>
+                    @endforeach
+                </select>
+                @foreach ($installClients as $installClient)
+                    <div class="flex flex-col gap-2 text-sm" x-show="client === @js($installClient['key'])" @if (! $loop->first) x-cloak @endif data-mcp-install-for="{{ $installClient['key'] }}">
+                        @include('livewire.profile.partials.mcp-client-instructions', ['client' => $installClient])
+                    </div>
+                @endforeach
+            </div>
+            <p class="text-secondary-label">{{ __('Lost it? Revoke this access and create another.') }}</p>
             <div class="flex justify-end">
                 <x-button :text="__('Done, I saved it')" icon="check" sm wire:click="forgetToken" data-mcp-issued-done />
             </div>

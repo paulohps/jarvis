@@ -1640,5 +1640,7 @@
     "No agent access reaches this conversation yet: the agent would be refused.": "No agent access reaches this conversation yet: the agent would be refused.",
     "Accesses that reach it: :names.": "Accesses that reach it: :names.",
     "Manage accesses": "Manage accesses",
-    "New access to this conversation": "New access to this conversation"
+    "New access to this conversation": "New access to this conversation",
+    "Install on": "Install on",
+    "Lost it? Revoke this access and create another.": "Lost it? Revoke this access and create another."
 }
