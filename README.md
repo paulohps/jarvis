@@ -358,18 +358,22 @@ The apps ship pointing at the defaults in `apps/ios/Config/Base.xcconfig` and `a
 
 AI agents (a scheduled agent, Claude, an IDE) can act as a user through Jarvis's [MCP](https://modelcontextprotocol.io) server, built on [Laravel MCP](https://laravel.com/docs/mcp):
 
-- Endpoint: `POST /mcp` (streamable HTTP), registered in [`routes/ai.php`](routes/ai.php), server [`app/Mcp/Servers/JarvisServer.php`](app/Mcp/Servers/JarvisServer.php).
-- Authentication: `Authorization: Bearer <token>`, a Sanctum token issued for the user by `php artisan jarvis:mcp-token you@example.com --name=flight-alerts` (shown once; `--revoke` deletes it). Throttled like the API.
-- Tools (only for users with the chats module):
-  - `list-conversations`: finds conversations on every channel by name, nickname, linked contact or phone number.
+- Endpoint: `POST /mcp` (streamable HTTP), registered in [`routes/ai.php`](routes/ai.php), server [`app/Mcp/Servers/JarvisServer.php`](app/Mcp/Servers/JarvisServer.php). Throttled like the API.
+- Access: each agent gets its own **access** (`McpAccess`) under **Profile → AI agents**: a name, the chat channels it may use, and every conversation of them or only the ones picked (up to 50). Its token (`Authorization: Bearer <token>`) is shown once; editing an access changes what it reaches without a new token; revoking it cuts the agent off at its next call. Only tokens of an access get into `/mcp`; the apps' and the browser's are refused.
+- From the terminal: `php artisan jarvis:mcp-token you@example.com --name=flight-alerts` creates an access to every channel and conversation and prints its token; `--revoke` deletes it.
+- Tools (only for users with the chats module), seeing only what the access reaches:
+  - `list-conversations`: finds conversations by name, nickname, linked contact or phone number.
   - `send-message`: sends one text, as the user, to up to 10 conversations; reports what was sent and what failed.
+- In the inbox, a conversation's menu → **Instructions for AI agents** gives a prompt to paste into an agent: the server, the tool, the conversation id and how to format text on that channel (WhatsApp `*bold*`, `_italic_`, `~strike~`; Slack mrkdwn; links as full URLs), and which accesses reach it.
 - Every tool calls the same Actions as the screens and the API, so module and channel access rules apply unchanged. New features plug in as tools under `app/Mcp/Tools/<Area>/`.
 
-Claude Code example:
+The AI agents tab shows the commands and files for Claude Code, Claude Desktop / claude.ai (custom connector with an API key sent as `Authorization: Bearer`), Cursor, VS Code, Codex CLI, Gemini CLI and Windsurf, filled with the server URL and the new token ([`app/Support/Mcp/McpClientGuide.php`](app/Support/Mcp/McpClientGuide.php)). Claude Code, for example:
 
 ```bash
-claude mcp add --transport http jarvis https://jarvis.example.com/mcp --header "Authorization: Bearer <token>"
+claude mcp add --transport http --scope user jarvis https://jarvis.example.com/mcp --header "Authorization: Bearer <token>"
 ```
+
+OAuth is not supported yet: clients that only connect through OAuth cannot use the server.
 
 ## Tests and code quality
 

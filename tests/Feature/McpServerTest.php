@@ -6,6 +6,7 @@ use App\Mcp\Tools\Chats\SendMessageTool;
 use App\Models\ChatContact;
 use App\Models\ChatConversation;
 use App\Models\ChatProvider;
+use App\Models\McpAccess;
 use App\Models\Module;
 use App\Models\SlackAccount;
 use App\Models\SlackConversation;
@@ -43,54 +44,99 @@ beforeEach(function () {
     $dm = SlackConversation::factory()->for($slack, 'account')->directWith(FakeSlackApi::ANA_ID)->create(['channel_id' => FakeSlackApi::DM_ID]);
     $this->slack = ChatConversation::factory()->for($this->owner)->forSlack($dm)->direct()->create(['name' => 'Ana Lima', 'last_message_at' => now()->subDay()]);
 
+    $this->everything = McpAccess::factory()->for($this->owner)->onProviders([ChatProvider::WHATSAPP, ChatProvider::SLACK])->create(['name' => 'everything']);
+    // The tools read the access from the token of the call, as over HTTP.
+    $this->as = fn (McpAccess $access) => JarvisServer::actingAs($this->owner->withAccessToken($access->token));
+
     $this->sentTexts = fn () => collect(Http::recorded())
         ->filter(fn (array $pair): bool => str_contains($pair[0]->url(), '/message/sendText/'))
         ->map(fn (array $pair): array => $pair[0]->data())
         ->values();
 });
 
-test('the server answers only with a token', function () {
+test('the server lets in only the token of an agent access', function () {
     $initialize = ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'initialize', 'params' => ['protocolVersion' => '2025-06-18', 'capabilities' => (object) [], 'clientInfo' => ['name' => 'test', 'version' => '1']]];
 
     $this->postJson('/mcp', $initialize)->assertUnauthorized();
 
-    $this->withToken($this->owner->createToken('mcp:test')->plainTextToken)
+    // The token of the apps is the user's, but not an agent's.
+    $this->withToken($this->owner->createToken('iPhone')->plainTextToken)->postJson('/mcp', $initialize)->assertForbidden();
+    app('auth')->forgetGuards();
+
+    $token = $this->owner->createToken('mcp:http');
+    $access = McpAccess::factory()->for($this->owner)->create(['name' => 'http', 'personal_access_token_id' => $token->accessToken->getKey()]);
+
+    $this->withToken($token->plainTextToken)
         ->postJson('/mcp', $initialize)
         ->assertOk()
         ->assertJsonPath('result.serverInfo.name', 'Jarvis');
+
+    expect($access->token->refresh()->last_used_at)->not->toBeNull();
 });
 
 test('conversations are found by name, nickname, contact or phone number', function () {
     $this->sister->forceFill(['nickname' => 'Maninha'])->save();
     $this->friend->forceFill(['chat_contact_id' => ChatContact::factory()->for($this->owner)->create(['name' => 'Carlão'])->id])->save();
 
-    JarvisServer::actingAs($this->owner)->tool(ListConversationsTool::class, ['search' => 'bia'])
+    ($this->as)($this->everything)->tool(ListConversationsTool::class, ['search' => 'bia'])
         ->assertOk()->assertSee($this->sister->friendly_id)->assertDontSee($this->friend->friendly_id);
 
-    JarvisServer::actingAs($this->owner)->tool(ListConversationsTool::class, ['search' => 'maninha'])
+    ($this->as)($this->everything)->tool(ListConversationsTool::class, ['search' => 'maninha'])
         ->assertOk()->assertSee($this->sister->friendly_id);
 
-    JarvisServer::actingAs($this->owner)->tool(ListConversationsTool::class, ['search' => 'carlão'])
+    ($this->as)($this->everything)->tool(ListConversationsTool::class, ['search' => 'carlão'])
         ->assertOk()->assertSee($this->friend->friendly_id)->assertDontSee($this->sister->friendly_id);
 
-    JarvisServer::actingAs($this->owner)->tool(ListConversationsTool::class, ['search' => '+55 (11) 91111-0000'])
+    ($this->as)($this->everything)->tool(ListConversationsTool::class, ['search' => '+55 (11) 91111-0000'])
         ->assertOk()->assertSee($this->sister->friendly_id)->assertSee('+5511911110000')->assertDontSee($this->friend->friendly_id);
 
-    JarvisServer::actingAs($this->owner)->tool(ListConversationsTool::class, ['provider' => 'slack'])
+    ($this->as)($this->everything)->tool(ListConversationsTool::class, ['provider' => 'slack'])
         ->assertOk()->assertSee($this->slack->friendly_id)->assertDontSee($this->sister->friendly_id);
 });
 
 test('conversations of someone else are never listed', function () {
     $stranger = User::factory()->inWorkspace($this->workspace, [Module::CHATS])->create();
+    $theirs = McpAccess::factory()->for($stranger)->create();
 
-    JarvisServer::actingAs($stranger)->tool(ListConversationsTool::class, ['search' => 'bia'])
-        ->assertOk()->assertDontSee($this->sister->friendly_id)->assertSee('No conversation matches');
+    JarvisServer::actingAs($stranger->withAccessToken($theirs->token))->tool(ListConversationsTool::class, ['search' => 'bia'])
+        ->assertOk()->assertDontSee($this->sister->friendly_id)->assertSee('No conversation this access reaches matches');
+});
+
+test('an access given one conversation sees and messages only that one', function () {
+    $sisterOnly = McpAccess::factory()->for($this->owner)->forConversations([$this->sister->id])->create(['name' => 'flights']);
+
+    ($this->as)($sisterOnly)->tool(ListConversationsTool::class)
+        ->assertOk()->assertSee($this->sister->friendly_id)->assertDontSee($this->friend->friendly_id)->assertDontSee($this->slack->friendly_id);
+
+    ($this->as)($sisterOnly)->tool(ListConversationsTool::class, ['search' => 'carlos'])
+        ->assertOk()->assertDontSee($this->friend->friendly_id);
+
+    ($this->as)($sisterOnly)
+        ->tool(SendMessageTool::class, ['conversation_ids' => [$this->friend->friendly_id, $this->sister->friendly_id], 'text' => 'Oi'])
+        ->assertOk()
+        ->assertSee('Sent to Bia Souza')
+        ->assertSee('No conversation this access reaches has this id.');
+
+    expect(($this->sentTexts)()->pluck('number')->all())->toBe(['5511911110000@s.whatsapp.net']);
+});
+
+test('an access sees only its channels, and only while they are switched on for the user', function () {
+    $slackOnly = McpAccess::factory()->for($this->owner)->onProviders([ChatProvider::SLACK])->create(['name' => 'slack']);
+
+    ($this->as)($slackOnly)->tool(ListConversationsTool::class)
+        ->assertOk()->assertSee($this->slack->friendly_id)->assertDontSee($this->sister->friendly_id);
+
+    $this->owner->memberships()->sole()->chatProviders()->detach(ChatProvider::idFor(ChatProvider::SLACK));
+    $this->owner->forgetMemberships();
+
+    ($this->as)($slackOnly)->tool(ListConversationsTool::class)
+        ->assertOk()->assertDontSee($this->slack->friendly_id)->assertSee('This access reaches no conversation.');
 });
 
 test('a message goes to several conversations of any channel at once', function () {
     $text = 'Alerta de preço: GRU → LIS por R$ 2.890. Compre em https://example.com/voo/123';
 
-    JarvisServer::actingAs($this->owner)
+    ($this->as)($this->everything)
         ->tool(SendMessageTool::class, ['conversation_ids' => [$this->sister->friendly_id, $this->friend->friendly_id, $this->slack->friendly_id], 'text' => $text])
         ->assertOk()
         ->assertSee('Sent to Bia Souza')
@@ -108,15 +154,15 @@ test('a conversation that fails does not stop the others, and nothing sent is an
     $theirs = WhatsappTarget::factory()->contact()->create(['whatsapp_account_id' => $strangerAccount->id, 'name' => 'Theirs']);
     $theirs->forceFill(['last_message_at' => now()])->save();
 
-    JarvisServer::actingAs($this->owner)
+    ($this->as)($this->everything)
         ->tool(SendMessageTool::class, ['conversation_ids' => [$theirs->conversation->friendly_id, $this->sister->friendly_id], 'text' => 'Oi'])
         ->assertOk()
         ->assertSee('Sent to Bia Souza')
-        ->assertSee('No conversation of the user has this id.');
+        ->assertSee('No conversation this access reaches has this id.');
 
-    JarvisServer::actingAs($this->owner)
+    ($this->as)($this->everything)
         ->tool(SendMessageTool::class, ['conversation_ids' => ['cnv_doesnotexist'], 'text' => 'Oi'])
-        ->assertHasErrors(['No conversation of the user has this id.']);
+        ->assertHasErrors(['No conversation this access reaches has this id.']);
 
     expect(($this->sentTexts)()->pluck('number')->all())->toBe(['5511911110000@s.whatsapp.net']);
 });
@@ -126,7 +172,7 @@ test('an unexpected failure on one conversation still reports the ones sent', fu
         ? throw new RuntimeException('Connection reset')
         : Http::response(['key' => ['id' => FakeEvolutionApi::MESSAGE_ID, 'remoteJid' => '5511911110000@s.whatsapp.net', 'fromMe' => true], 'status' => 'PENDING'])]);
 
-    JarvisServer::actingAs($this->owner)
+    ($this->as)($this->everything)
         ->tool(SendMessageTool::class, ['conversation_ids' => [$this->friend->friendly_id, $this->sister->friendly_id], 'text' => 'Oi'])
         ->assertOk()
         ->assertSee('Sent to Bia Souza')
@@ -137,19 +183,19 @@ test('a channel switched off for the user is refused', function () {
     $this->owner->memberships()->sole()->chatProviders()->detach(ChatProvider::idFor(ChatProvider::WHATSAPP));
     $this->owner->forgetMemberships();
 
-    JarvisServer::actingAs($this->owner)
+    ($this->as)($this->everything)
         ->tool(SendMessageTool::class, ['conversation_ids' => [$this->sister->friendly_id], 'text' => 'Oi'])
-        ->assertHasErrors(['The user may not send on this channel.']);
+        ->assertHasErrors(['No conversation this access reaches has this id.']);
 
     expect(($this->sentTexts)())->toBeEmpty();
 });
 
 test('the message is validated before anything goes', function () {
-    JarvisServer::actingAs($this->owner)
+    ($this->as)($this->everything)
         ->tool(SendMessageTool::class, ['conversation_ids' => [], 'text' => 'Oi'])
         ->assertHasErrors();
 
-    JarvisServer::actingAs($this->owner)
+    ($this->as)($this->everything)
         ->tool(SendMessageTool::class, ['conversation_ids' => [$this->sister->friendly_id], 'text' => ''])
         ->assertHasErrors(['Write the text of the message.']);
 
@@ -158,23 +204,29 @@ test('the message is validated before anything goes', function () {
 
 test('without the chats module the chat tools are not offered', function () {
     $outsider = User::factory()->inWorkspace($this->workspace, [Module::SHOPPING])->create();
+    $access = McpAccess::factory()->for($outsider)->create();
 
-    JarvisServer::actingAs($outsider)->tool(SendMessageTool::class, ['conversation_ids' => [$this->sister->friendly_id], 'text' => 'Oi'])
+    JarvisServer::actingAs($outsider->withAccessToken($access->token))->tool(SendMessageTool::class, ['conversation_ids' => [$this->sister->friendly_id], 'text' => 'Oi'])
         ->assertHasErrors();
 
     expect(($this->sentTexts)())->toBeEmpty();
 });
 
-test('the command issues and revokes a token for an agent', function () {
+test('the command gives and takes back an agent access to everything', function () {
     $this->artisan('jarvis:mcp-token', ['email' => 'OWNER@example.com', '--name' => 'flight-alerts'])
-        ->expectsOutputToContain('mcp:flight-alerts')
+        ->expectsOutputToContain('Access flight-alerts')
         ->assertSuccessful();
 
-    expect($this->owner->tokens()->where('name', 'mcp:flight-alerts')->count())->toBe(1);
+    $access = $this->owner->mcpAccesses()->where('name', 'flight-alerts')->sole();
 
-    $this->artisan('jarvis:mcp-token', ['email' => 'owner@example.com', '--name' => 'flight-alerts', '--revoke' => true])->assertSuccessful();
+    expect($access->all_conversations)->toBeTrue()
+        ->and($access->providers->pluck('slug')->sort()->values()->all())->toBe([ChatProvider::SLACK, ChatProvider::WHATSAPP])
+        ->and($access->token->name)->toBe('mcp:flight-alerts');
 
-    expect($this->owner->tokens()->count())->toBe(0);
+    $this->artisan('jarvis:mcp-token', ['email' => 'owner@example.com', '--name' => 'Flight-Alerts', '--revoke' => true])->assertSuccessful();
+
+    expect($this->owner->mcpAccesses()->where('name', 'flight-alerts')->exists())->toBeFalse()
+        ->and($this->owner->tokens()->where('name', 'mcp:flight-alerts')->exists())->toBeFalse();
 
     $this->artisan('jarvis:mcp-token', ['email' => 'nobody@example.com'])->assertFailed();
 });

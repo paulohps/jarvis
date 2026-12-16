@@ -35,6 +35,7 @@ use App\Models\ChatConversation;
 use App\Models\ChatProvider;
 use App\Models\ChatScheduledMessage;
 use App\Models\ChatTag;
+use App\Models\McpAccess;
 use App\Models\Module;
 use App\Models\RecurrenceFrequency;
 use App\Models\Reminder;
@@ -46,6 +47,7 @@ use App\Services\Chats\ChatProviderDriver;
 use App\Services\Chats\ChatProviderException;
 use App\Services\Chats\ChatProviderRegistry;
 use App\Services\Chats\OutgoingChatFile;
+use App\Support\Mcp\ConversationAgentPrompt;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -104,6 +106,8 @@ use Throwable;
  * @property-read Collection<int, ChatScheduledMessage> $scheduled
  * @property-read Collection<int, ChatConversation> $linkCandidates
  * @property-read WhatsappTarget|null $whatsappChat
+ * @property-read string|null $agentPrompt
+ * @property-read Collection<int, McpAccess> $agentAccesses
  */
 #[Layout('layouts::chat')]
 class ChatsPage extends Component
@@ -166,6 +170,12 @@ class ChatsPage extends Component
     public ?string $error = null;
 
     public bool $showNickname = false;
+
+    /**
+     * The dialog with the instructions for an AI agent to message the open
+     * conversation through the MCP server.
+     */
+    public bool $showAgentPrompt = false;
 
     public string $nickname = '';
 
@@ -532,10 +542,10 @@ class ChatsPage extends Component
         $this->conversationId = $conversationId;
         $this->threadId = '';
         $this->messageLimit = self::MESSAGES_PER_PAGE;
-        $this->reset('text', 'attachments', 'threadText', 'notice', 'error', 'selected', 'draft', 'showInfo');
+        $this->reset('text', 'attachments', 'threadText', 'notice', 'error', 'selected', 'draft', 'showInfo', 'showAgentPrompt');
         $this->resetRecurrence($this->scheduleRecurrence);
         $this->resetRecurrence($this->pollRecurrence);
-        unset($this->conversation, $this->capabilities, $this->messages, $this->thread, $this->whatsappChat);
+        unset($this->conversation, $this->capabilities, $this->messages, $this->thread, $this->whatsappChat, $this->agentPrompt, $this->agentAccesses);
 
         if ($this->conversation !== null && $this->conversation->isUnread()) {
             $this->markRead($this->conversation);
@@ -550,7 +560,7 @@ class ChatsPage extends Component
         $this->conversationId = null;
         $this->threadId = '';
         $this->reset('text', 'attachments', 'threadText', 'notice', 'error', 'selected', 'showInfo');
-        unset($this->conversation, $this->capabilities, $this->messages, $this->thread, $this->whatsappChat);
+        unset($this->conversation, $this->capabilities, $this->messages, $this->thread, $this->whatsappChat, $this->agentPrompt, $this->agentAccesses);
     }
 
     public function filterByTag(string $tagId): void
@@ -821,6 +831,50 @@ class ChatsPage extends Component
 
         $this->showPriority = false;
         $this->refreshConversation();
+    }
+
+    /**
+     * What to tell an AI agent so it messages the open conversation through
+     * the MCP server (ConversationAgentPrompt).
+     */
+    #[Computed]
+    public function agentPrompt(): ?string
+    {
+        if ($this->conversation === null || $this->capabilities === null) {
+            return null;
+        }
+
+        return (new ConversationAgentPrompt($this->conversation, $this->capabilities))->text();
+    }
+
+    /**
+     * The user's agent accesses that reach the open conversation: its
+     * channel, and it or every conversation.
+     *
+     * @return Collection<int, McpAccess>
+     */
+    #[Computed]
+    public function agentAccesses(): Collection
+    {
+        $conversation = $this->conversation;
+
+        if ($conversation === null) {
+            return new Collection;
+        }
+
+        return $this->user()->mcpAccesses()
+            ->whereHas('providers', fn (Builder $query) => $query->whereKey($conversation->chat_provider_id))
+            ->where(fn (Builder $query) => $query
+                ->where('all_conversations', true)
+                ->orWhereHas('conversations', fn (Builder $query) => $query->whereKey($conversation->id)))
+            ->orderBy('name')
+            ->get();
+    }
+
+    public function openAgentPrompt(): void
+    {
+        unset($this->agentAccesses);
+        $this->showAgentPrompt = true;
     }
 
     public function editNickname(): void
