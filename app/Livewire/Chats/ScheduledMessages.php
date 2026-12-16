@@ -24,8 +24,9 @@ use Livewire\Component;
  * next, whether it repeats or is paused, the text or what the AI is asked
  * to write, each opening its dialog (ScheduledMessageEditor) to change,
  * pause, skip or cancel it. Scheduled in a
- * conversation (ChatsPage); the ones of the WhatsApp screen stay on its
- * own list, linked from here.
+ * conversation (ChatsPage); the WhatsApp module's message templates
+ * (WhatsappMessage, to many contacts) stay on their own list, linked from
+ * here.
  *
  * @property-read Collection<int, ChatScheduledMessage> $scheduled
  */

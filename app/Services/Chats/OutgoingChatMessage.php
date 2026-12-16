@@ -9,6 +9,8 @@ namespace App\Services\Chats;
  * them into the provider's own. A `poll` (`name`, `options`,
  * `selectable_count`: 1 for one answer, 0 for any) goes instead of the
  * text and the files, where the provider has polls (ChatCapabilities).
+ * `replyToId` is the message of the conversation it answers, quoted,
+ * where the provider quotes (ChatCapabilities::$quotes).
  *
  * @param  list<OutgoingChatFile>  $files
  */
@@ -23,6 +25,7 @@ final readonly class OutgoingChatMessage
         public array $files = [],
         public ?string $threadId = null,
         public ?array $poll = null,
+        public ?string $replyToId = null,
     ) {}
 
     public function isEmpty(): bool

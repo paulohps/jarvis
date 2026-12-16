@@ -16,6 +16,8 @@ const CHAT_TABLES_MIGRATION = 'database/migrations/2026_10_09_180000_create_chat
 const CHAT_SCHEDULING_MIGRATIONS = [
     'database/migrations/2026_10_14_194713_add_recurrence_and_ai_to_chat_scheduled_messages_table.php',
     'database/migrations/2026_10_14_194714_create_chat_scheduled_deliveries_table.php',
+    // Its pivots point at chat_conversations: rolled back with the chat tables.
+    'database/migrations/2026_12_16_190702_create_mcp_accesses_table.php',
 ];
 
 /**

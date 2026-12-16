@@ -29,7 +29,7 @@ Lists and records are `#[Computed]` methods documented with `@property-read` on 
 Forms open in `<x-modal wire="showForm">` driven by a `public bool $showForm`. A `create()`/`edit()` method resets fields + validation, then sets the flag. If the dialog needs no server data, open it from Alpine (`$wire.showPoll = true`) to skip a round trip (chats inbox, `chats-page.blade.php`).
 
 ## Islands: render a heavy list only when it changed
-The chat screens wrap their conversation list in `@island(name: 'conversations')` (`chats/chats-page.blade.php`, `whatsapp/chat.blade.php` uses `chats`). The rest of the screen's updates skip it; an action that changes the list sets a flag and `rendered()` calls `$this->renderIsland('conversations')` (`ChatsPage::refreshList()`). An island has its own scope: everything it uses must come from `$this` / computed properties, not view variables.
+The chat screens wrap their conversation list in `@island(name: 'conversations')` (`chats/chats-page.blade.php`). The rest of the screen's updates skip it; an action that changes the list sets a flag and `rendered()` calls `$this->renderIsland('conversations')` (`ChatsPage::refreshList()`). An island has its own scope: everything it uses must come from `$this` / computed properties, not view variables.
 
 ## Inside an island, act through $wire, not wire:click
 A `wire:click` inside an island re-renders only the island. Rows in `chats/partials/conversation-list.blade.php` call `$wire.method()` from Alpine so the whole screen updates; the open row is marked by Alpine from `$wire`, not by re-rendering the list.
@@ -44,7 +44,7 @@ TallStackUI inputs default their `id` to the `wire:model` name. A field named `t
 Realtime screens listen with `getListeners()` returning `'echo-private:'.Event::channelFor($id).',.event.name' => 'method'` (`ShoppingListShow`, `Notifications\Bell`). Without `VITE_REVERB_APP_KEY` Echo is absent and screens must still work (no realtime).
 
 ## Skip renders that change nothing
-Fire-and-forget actions (presence, read marks, a deleted list redirecting away) call `$this->skipRender()` (`ShoppingListShow::refreshList()`, `Whatsapp\Chat`). Navigation after an action uses `redirectRoute(..., navigate: true)`.
+Fire-and-forget actions (presence, read marks, a deleted list redirecting away) call `$this->skipRender()` (`ShoppingListShow::refreshList()`, `ChatsPage::whatsappTyping()`). Navigation after an action uses `redirectRoute(..., navigate: true)`.
 
 ## Feedback: inline status or toast
 Most screens show success as `public ?string $status` rendered in a `<p role="status">` with `text-success`; `ProfilePage` uses TallStackUI `Interactions` toasts. Errors from an external channel are caught into `$error` (see `ChatsPage::guard()`), never left as exceptions.

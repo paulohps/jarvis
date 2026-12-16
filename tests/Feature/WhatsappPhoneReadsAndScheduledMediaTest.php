@@ -1,7 +1,7 @@
 <?php
 
 use App\Ai\Agents\WhatsappReplyAgent;
-use App\Livewire\Whatsapp\Chat;
+use App\Livewire\Chats\ChatsPage;
 use App\Livewire\Whatsapp\MessageForm;
 use App\Models\AiProviderConnection;
 use App\Models\Module;
@@ -29,7 +29,7 @@ beforeEach(function () {
     FakeEvolutionApi::install();
     config(['services.evolution.webhook_secret' => 'shared-secret']);
 
-    $this->owner = User::factory()->withModules([Module::WHATSAPP])->create(['timezone' => 'UTC']);
+    $this->owner = User::factory()->withModules([Module::CHATS, Module::WHATSAPP])->create(['timezone' => 'UTC']);
     $this->token = $this->owner->createToken('iPhone')->plainTextToken;
     $this->account = WhatsappAccount::factory()->open()->for($this->owner)->create(['instance_name' => 'jarvis']);
     $this->ana = WhatsappTarget::factory()->contact()->create(['whatsapp_account_id' => $this->account->id, 'name' => 'Ana', 'jid' => '5511911110000@s.whatsapp.net', 'last_message_at' => now()]);
@@ -65,11 +65,11 @@ test('what is read on the phone is read in jarvis, unless the number turns it of
 
     // The web settings show and save it too.
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->ana->friendly_id])
-        ->call('openSettings')
+        ->test(ChatsPage::class, ['conversationId' => $this->ana->conversation->friendly_id])
+        ->call('openWhatsappSettings')
         ->assertSet('accountPrivacy.phone_reads', false)
         ->set('accountPrivacy.phone_reads', true)
-        ->call('savePrivacy');
+        ->call('saveWhatsappPrivacy');
 
     expect($this->account->fresh()->syncs_phone_reads)->toBeTrue();
 });
@@ -136,16 +136,11 @@ test('a voice note is scheduled without text, recorded in the browser', function
     Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), '/message/sendWhatsAppAudio/jarvis'));
 });
 
-test('the web schedules a file from the chat and keeps, replaces or removes it on the message form', function () {
-    Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->ana->friendly_id])
-        ->call('startSchedule')
-        ->assertSeeHtml('data-media-picker-record')
-        ->set('scheduleFile', UploadedFile::fake()->create('contrato.pdf', 10, 'application/pdf'))
-        ->set('scheduleRecurrence.starts_at', '2026-10-07T09:00')
-        ->call('schedule')
-        ->assertHasNoErrors()
-        ->assertSeeHtml('data-chat-scheduled-media');
+test('a file scheduled to a chat is kept, replaced or removed on the message form', function () {
+    $this->withToken($this->token)->post(route('api.whatsapp.conversations.schedule', $this->ana), [
+        'at' => '2026-10-07T09:00',
+        'file' => UploadedFile::fake()->create('contrato.pdf', 10, 'application/pdf'),
+    ], ['Accept' => 'application/json'])->assertCreated();
 
     $scheduled = WhatsappMessage::query()->sole();
     $firstPath = $scheduled->media_path;

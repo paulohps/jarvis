@@ -18,7 +18,7 @@ Evolution instance ──POST /api/v1/webhooks/evolution (X-Evolution-Secret)─
       ├─ target saved ─▶ WhatsappTargetObserver ─▶ EnsureWhatsappConversation (inbox entry mirror)
       ├─ WhatsappChatUpdated / WhatsappChatPresenceChanged … (ShouldBroadcast, queue `whatsapp`, user's private channel)
       └─ NotificationCenter (WhatsappMessageReceived push, WhatsappAccountDisconnected…)
-  ▶ Livewire: Whatsapp\Chat, Chats\ChatsPage (echo-private listeners) · API: WhatsappConversationMessageResource, Chat* via WhatsappChatProvider
+  ▶ Livewire: Chats\ChatsPage (echo-private listeners) · API: WhatsappConversationMessageResource, Chat* via WhatsappChatProvider
 ```
 
 There is **no job** between the webhook and the database. Handlers must be fast and idempotent, because the Evolution API may retry and `messages.set` can carry thousands of messages. Queue anything slow (e.g. `SyncWhatsappTargets::dispatch($account)` on `open`). Read `.ai/rules/whatsapp.md` before starting.
@@ -71,12 +71,12 @@ In `app/Actions/Whatsapp/RecordWhatsappChatMessages.php`:
 
 - Something visible in a chat changed: `WhatsappChatUpdated::dispatch($account->user_id, $account->friendly_id, $chat->friendly_id)`. Batch per chat (`tell($account, $chatIds)`), and not per message in a history import. Skip announcing inside `ApplyChatConversationsBulkAction::isRunning()`.
 - Ephemeral state (like presence): a new `ShouldBroadcast` event in `app/Events/` on `new PrivateChannel(NotificationCreated::channelFor($userId))`, `broadcastAs()` dotted name, `broadcastQueue()` = `SyncWhatsappTargets::QUEUE`. Store nothing.
-- Listen in `app/Livewire/Whatsapp/Chat.php` and, if the inbox needs it, `app/Livewire/Chats/ChatsPage.php` (`getListeners()`, `"{$channel},.whatsapp.foo"`). In the inbox, call `refreshList()` (island) instead of re-rendering everything.
+- Listen in `app/Livewire/Chats/ChatsPage.php` (`getListeners()`, `"{$channel},.whatsapp.foo"`; WhatsApp-only handlers go in `Concerns/HandlesWhatsappConversations.php`). There, call `refreshList()` (island) instead of re-rendering everything.
 - Push to phones only for live received messages (`notifyReceived()` honors `notifies_messages`). Don't push history.
 
 ## 6. Show it
 
-- WhatsApp screen: the message partials under `resources/views/livewire/whatsapp/` and `resources/views/components/whatsapp/` (`message-payload`, `message-context`, `receipt`…). Use tokens only (see `.ai/rules/views-and-components.md`) and put strings in `lang/en.json` + `lang/pt_BR.json`.
+- WhatsApp extras on the chat screen: `resources/views/livewire/chats/partials/message.blade.php` renders the components under `resources/views/components/whatsapp/` (`message-payload`, `message-context`, `receipt`…) from the message's `WhatsappChatMessage` row (`$whatsappRow`). Use tokens only (see `.ai/rules/views-and-components.md`) and put strings in `lang/en.json` + `lang/pt_BR.json`.
 - Inbox: `WhatsappChatProvider::toData()` maps rows to `ChatMessageData` (`kind` `text`|`file`, `text` falls back to `summary()['label']`). Render it in `resources/views/livewire/chats/partials/message.blade.php` if it needs more than text.
 - API for the apps: `app/Http/Resources/WhatsappConversationMessageResource.php` (payload fields), documented in `docs/api/v1.yaml`. iOS (`apps/ios/JarvisKit`) and Android (`apps/android`) decode it, so update them or make sure the field is optional (see the `jarvis-api-endpoint` skill).
 
@@ -120,7 +120,7 @@ Cover:
 - [ ] Message types: `IGNORED_TYPES`/`type()`/`text()`/`payload()`/`MEDIA_KINDS`/`summary()` as needed
 - [ ] Idempotent writes (unique keys, `insertOrIgnore`/`updateOrCreate`), order-safe, receipts only up
 - [ ] Mirrored columns added to `WhatsappTargetObserver::MIRRORED` + `EnsureWhatsappConversation`
-- [ ] Broadcast only on change, batched per chat, queue `whatsapp`; listeners in `Whatsapp\Chat` / `ChatsPage`
+- [ ] Broadcast only on change, batched per chat, queue `whatsapp`; listeners in `ChatsPage`
 - [ ] Views + translations; inbox mapping; API resource + `docs/api/v1.yaml`; apps tolerate the field
 - [ ] Docblocks of `HandleEvolutionWebhook` / `RecordWhatsappChatMessages` updated
 - [ ] Tests above green; pint; phpstan

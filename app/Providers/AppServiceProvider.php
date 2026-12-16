@@ -6,6 +6,7 @@ use App\Http\Middleware\EnsureModuleAccess;
 use App\Http\Middleware\SetLocale;
 use App\Models\ChatScheduledMessage;
 use App\Models\InvoiceRecurrence;
+use App\Models\Module;
 use App\Models\Reminder;
 use App\Models\ShoppingListSchedule;
 use App\Models\SlackConversation;
@@ -91,12 +92,14 @@ class AppServiceProvider extends ServiceProvider
      * `super-admin` guards what only the super admin may do (the admin
      * area: notification types and templates, invitations, modules).
      * `access-module` lets a user into a module switched on for them (always
-     * for the super admin), read fresh from `module_user` (US-2.1).
+     * for the super admin), read fresh from `module_user` (US-2.1); the
+     * `chats` module also with the `whatsapp` one (User::usesChats()), whose
+     * conversations are on the chat screen.
      */
     protected function configureGates(): void
     {
         Gate::define('super-admin', fn (User $user): bool => $user->isSuperAdmin());
-        Gate::define('access-module', fn (User $user, string $moduleSlug): bool => $user->hasModule($moduleSlug));
+        Gate::define('access-module', fn (User $user, string $moduleSlug): bool => $moduleSlug === Module::CHATS ? $user->usesChats() : $user->hasModule($moduleSlug));
     }
 
     /**

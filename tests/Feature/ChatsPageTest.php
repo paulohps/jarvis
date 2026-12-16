@@ -151,7 +151,7 @@ test('tags are created, put on a conversation and filter the list', function () 
         ->assertSeeInIsland("data-chat-item=\"{$this->ana->friendly_id}\"")
         ->assertDontSeeInIsland("data-chat-item=\"{$this->general->friendly_id}\"");
 
-    $component->set('tagName', 'work')->set('tagColor', 'red')->call('saveTag')->assertHasErrors(['name']);
+    $component->set('tagName', 'work')->set('tagColor', 'red')->call('saveTag')->assertHasErrors(['tagName']);
 });
 
 test('a conversation is linked to the same person on another channel under one contact', function () {

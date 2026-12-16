@@ -16,7 +16,7 @@ use Livewire\Attributes\On;
 use Livewire\Component;
 
 /**
- * The "New group" dialog of the WhatsApp screen: a subject, an optional
+ * The "New group" dialog of the chat screen (WhatsApp): a subject, an optional
  * description and members picked among the number's contacts
  * (CreateWhatsappGroup). Opened with `whatsapp-new-group`; once created,
  * the chat opens the group (`whatsapp-open-chat`).

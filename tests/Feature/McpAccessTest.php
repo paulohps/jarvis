@@ -77,9 +77,9 @@ test('an access is refused what the user may not give', function (Closure $input
     'a name already used, whatever the case' => [fn () => ['name' => 'TAKEN', 'providers' => [ChatProvider::WHATSAPP], 'all_conversations' => true], 'name'],
 ]);
 
-test('without the chats module no access is created, but one can still be revoked', function () {
+test('without the chats and whatsapp modules no access is created, but one can still be revoked', function () {
     $access = McpAccess::factory()->for($this->owner)->create();
-    $this->owner->memberships()->sole()->modules()->detach(Module::idFor(Module::CHATS));
+    $this->owner->memberships()->sole()->modules()->detach([Module::idFor(Module::CHATS), Module::idFor(Module::WHATSAPP)]);
     $this->owner->forgetMemberships();
 
     expect(fn () => app(CreateMcpAccess::class)($this->owner, ['name' => 'x', 'providers' => [ChatProvider::WHATSAPP], 'all_conversations' => true]))

@@ -71,8 +71,8 @@ WhatsApp Actions check the `whatsapp` module (`AuthorizesWhatsappModule`, `Autho
 ## Queues and timeouts
 WhatsApp jobs and broadcasts use the `whatsapp` queue (`SyncWhatsappTargets::QUEUE`, `DeliverWhatsappMessage::QUEUE`, Horizon `supervisor-whatsapp`, timeout 60). `SyncWhatsappTargets` gets 120s, under redis `retry_after` 150. Keep any new job's `#[Timeout]` below `retry_after`, or it runs twice.
 
-## AI on the WhatsApp screen uses `whatsapp_reply`
-`WhatsappReplyAgent`, `WhatsappTriageAgent` and `WhatsappDraftTitleAgent` resolve `AiRoute::for(AiPurpose::WHATSAPP_REPLY)`. The inbox uses `chat_reply` instead. Answers cut short by the token limit throw `AiAnswerCutShort` and are never kept (see `.ai/rules/ai.md`).
+## AI on WhatsApp conversations uses `whatsapp_reply`
+`WhatsappReplyAgent`, `WhatsappTriageAgent` and `WhatsappDraftTitleAgent` resolve `AiRoute::for(AiPurpose::WHATSAPP_REPLY)`. `DraftAssistant` is embedded in the chat screen for WhatsApp conversations; the generic draft of other channels uses `chat_reply` instead. Answers cut short by the token limit throw `AiAnswerCutShort` and are never kept (see `.ai/rules/ai.md`).
 
 ## Tests: inline payloads plus FakeEvolutionApi
 Post webhooks with `postJson(route('webhooks.evolution'), ['event' => ..., 'instance' => $account->instance_name, 'data' => ...], [EvolutionApiClient::WEBHOOK_SECRET_HEADER => 'shared-secret'])` after `config(['services.evolution.webhook_secret' => 'shared-secret'])`. Fake outgoing calls with `FakeEvolutionApi::install([...overrides by client method])`. Factories: `WhatsappAccount::factory()->open()|connecting()|closed()`, `WhatsappTarget::factory()->contact()|group()`. Examples: `tests/Feature/WhatsappChatMessagesWebhookTest.php`, `tests/Feature/EvolutionWebhookTest.php`.

@@ -3,8 +3,9 @@
 use App\Actions\Whatsapp\RequestWhatsappChatTriage;
 use App\Ai\Agents\WhatsappTriageAgent;
 use App\Events\WhatsappChatsTriaged;
+use App\Exceptions\AiProviderNotConfigured;
 use App\Jobs\TriageWhatsappChats;
-use App\Livewire\Whatsapp\Chat;
+use App\Livewire\Chats\ChatsPage;
 use App\Models\AiProviderConnection;
 use App\Models\Module;
 use App\Models\User;
@@ -16,6 +17,7 @@ use Database\Seeders\LookupSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Tests\Fixtures\Whatsapp\FakeEvolutionApi;
 
@@ -25,7 +27,7 @@ beforeEach(function () {
     FakeEvolutionApi::install();
     AiProviderConnection::factory()->active()->create();
 
-    $this->owner = User::factory()->withModules([Module::WHATSAPP])->create(['timezone' => 'UTC']);
+    $this->owner = User::factory()->withModules([Module::CHATS, Module::WHATSAPP])->create(['timezone' => 'UTC']);
     $this->account = WhatsappAccount::factory()->open()->for($this->owner)->create();
 
     $this->chatWith = fn (string $name, array $attributes = []): WhatsappTarget => WhatsappTarget::factory()->contact()->create([
@@ -43,12 +45,8 @@ test('the AI prioritizes the unread chats picked, apart from the priority the us
     $carla = ($this->chatWith)('Carla', ['last_message_at' => now()->subMinutes(5)]);
     WhatsappChatMessage::factory()->for($ana, 'target')->create(['body' => 'O servidor caiu, preciso de você agora', 'sent_at' => now()->subMinutes(30)]);
 
-    $screen = Livewire::actingAs($this->owner)
-        ->test(Chat::class)
-        ->assertSeeHtml('data-chat-select-pick="'.$carla->friendly_id.'"')
-        ->call('triageChats', [$ana->friendly_id, $bruno->friendly_id, $carla->friendly_id])
-        ->assertSet('notice', 'The AI is prioritizing 2 chats. The list sorts by it under “AI”.')
-        ->assertSeeInIsland('data-chat-ai-pending="'.$ana->friendly_id.'"');
+    expect(app(RequestWhatsappChatTriage::class)($this->owner, $this->account, [$ana->friendly_id, $bruno->friendly_id, $carla->friendly_id]))->toBe(2)
+        ->and($ana->fresh()->ai_triage_requested_at)->not->toBeNull();
 
     expect($carla->fresh()->ai_triage_requested_at)->toBeNull();
     Queue::assertPushedOn('whatsapp', TriageWhatsappChats::class, fn (TriageWhatsappChats $job): bool => $job->chatIds === [$ana->id, $bruno->id]);
@@ -74,17 +72,18 @@ test('the AI prioritizes the unread chats picked, apart from the priority the us
         ->priority->toBe(5)
         ->and($bruno->fresh())->ai_urgency->toBe(4)->priority->toBe(1);
 
-    $screen->call('chatsTriaged', ['account_id' => $this->account->friendly_id])
-        ->assertSeeInIsland('data-chat-ai-urgency="'.$ana->friendly_id.'" data-urgency="urgent"')
-        ->set('sort', Chat::SORT_AI)
-        ->assertSeeInIsland('data-chat-ai-summary="'.$ana->friendly_id.'"');
+    // The chat screen shows it on the chats' entries, and sorts by it.
+    $screen = Livewire::actingAs($this->owner)
+        ->test(ChatsPage::class)
+        ->assertSeeHtml('data-chat-ai-urgency="'.$ana->conversation->friendly_id.'" data-urgency="urgent"')
+        ->set('sort', ChatsPage::SORT_AI)
+        ->assertSeeInIsland('data-chat-ai-summary="'.$ana->conversation->friendly_id.'"');
 
-    unset($screen->instance()->chats);
-    expect($screen->instance()->chats->pluck('name')->all())->toBe(['Ana', 'Bruno', 'Carla']);
+    expect($screen->instance()->conversations->pluck('name')->all())->toBe(['Ana', 'Bruno', 'Carla']);
 
-    $screen->set('sort', Chat::SORT_PRIORITY);
-    unset($screen->instance()->chats);
-    expect($screen->instance()->chats->pluck('name')->all())->toBe(['Bruno', 'Ana', 'Carla']);
+    $screen->set('sort', ChatsPage::SORT_PRIORITY);
+    unset($screen->instance()->conversations);
+    expect($screen->instance()->conversations->pluck('name')->all())->toBe(['Bruno', 'Ana', 'Carla']);
 });
 
 test('a message after the AI read the chat leaves its urgency, out of date', function () {
@@ -103,27 +102,25 @@ test('a message after the AI read the chat leaves its urgency, out of date', fun
 
     expect($ana->fresh()->aiTriageIsStale())->toBeTrue();
 
-    Livewire::actingAs($this->owner)->test(Chat::class)->assertSeeHtml('data-chat-ai-stale');
+    Livewire::actingAs($this->owner)->test(ChatsPage::class)->assertSeeHtml('data-chat-ai-stale');
 });
 
 test('the AI is not asked without an AI set up, nor for too many chats, nor for another user\'s number', function () {
     $ana = ($this->chatWith)('Ana', ['unread_count' => 1]);
 
-    Livewire::actingAs($this->owner)
-        ->test(Chat::class)
-        ->call('triageChats', WhatsappTarget::factory()->contact()->count(RequestWhatsappChatTriage::MAX_CHATS + 1)->create([
-            'whatsapp_account_id' => $this->account->id,
-            'unread_count' => 1,
-            'last_message_at' => now(),
-        ])->pluck('friendly_id')->all())
-        ->assertSet('error', 'The AI prioritizes up to 20 chats at a time.');
+    $tooMany = WhatsappTarget::factory()->contact()->count(RequestWhatsappChatTriage::MAX_CHATS + 1)->create([
+        'whatsapp_account_id' => $this->account->id,
+        'unread_count' => 1,
+        'last_message_at' => now(),
+    ])->pluck('friendly_id')->all();
+
+    expect(fn () => app(RequestWhatsappChatTriage::class)($this->owner, $this->account, $tooMany))
+        ->toThrow(ValidationException::class, 'The AI prioritizes up to 20 chats at a time.');
 
     AiProviderConnection::query()->delete();
 
-    Livewire::actingAs($this->owner)
-        ->test(Chat::class)
-        ->call('triageChats', [$ana->friendly_id])
-        ->assertSet('error', 'No AI is set up for WhatsApp replies. Ask the administrator to set one.');
+    expect(fn () => app(RequestWhatsappChatTriage::class)($this->owner, $this->account, [$ana->friendly_id]))
+        ->toThrow(AiProviderNotConfigured::class);
 
     $stranger = User::factory()->withModules([Module::WHATSAPP])->create();
 
@@ -132,7 +129,7 @@ test('the AI is not asked without an AI set up, nor for too many chats, nor for 
         ->and($ana->fresh()->ai_triage_requested_at)->toBeNull();
 });
 
-test('a triage the AI could not do stops waiting, and the screen says so', function () {
+test('a triage the AI could not do stops waiting, and says so', function () {
     Event::fake([WhatsappChatsTriaged::class]);
     $ana = ($this->chatWith)('Ana', ['unread_count' => 1, 'ai_triage_requested_at' => now()]);
 
@@ -140,11 +137,6 @@ test('a triage the AI could not do stops waiting, and the screen says so', funct
 
     expect($ana->fresh()->ai_triage_requested_at)->toBeNull();
     Event::assertDispatched(WhatsappChatsTriaged::class, fn (WhatsappChatsTriaged $event): bool => $event->failed);
-
-    Livewire::actingAs($this->owner)
-        ->test(Chat::class)
-        ->call('chatsTriaged', ['account_id' => $this->account->friendly_id, 'failed' => true])
-        ->assertSet('error', 'The AI could not prioritize the chats. Try again in a moment.');
 });
 
 test('a chat read forgets what the AI found, so that newer messages may be triaged again', function () {
@@ -157,7 +149,7 @@ test('a chat read forgets what the AI found, so that newer messages may be triag
     $ana = ($this->chatWith)('Ana', ['unread_count' => 2, ...$triaged]);
     $bruno = ($this->chatWith)('Bruno', ['unread_count' => 1, 'priority' => 2, ...$triaged]);
 
-    Livewire::actingAs($this->owner)->test(Chat::class)->call('openChat', $ana->friendly_id);
+    Livewire::actingAs($this->owner)->test(ChatsPage::class)->call('openConversation', $ana->conversation->friendly_id);
 
     expect($ana->fresh())->ai_urgency->toBeNull()->ai_summary->toBeNull()->ai_triaged_at->toBeNull()
         ->and($bruno->fresh()->ai_urgency)->toBe(1);

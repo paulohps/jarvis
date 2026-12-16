@@ -4,7 +4,7 @@ use App\Actions\Whatsapp\EditWhatsappDraftMessage;
 use App\Ai\Agents\WhatsappDraftTitleAgent;
 use App\Ai\Agents\WhatsappReplyAgent;
 use App\Jobs\NameWhatsappDraftConversation;
-use App\Livewire\Whatsapp\Chat;
+use App\Livewire\Chats\ChatsPage;
 use App\Livewire\Whatsapp\DraftAssistant;
 use App\Models\AiProviderConnection;
 use App\Models\Module;
@@ -29,7 +29,7 @@ beforeEach(function () {
     FakeEvolutionApi::install();
     AiProviderConnection::factory()->active()->create();
 
-    $this->owner = User::factory()->withModules([Module::WHATSAPP])->create(['timezone' => 'UTC']);
+    $this->owner = User::factory()->withModules([Module::CHATS, Module::WHATSAPP])->create(['timezone' => 'UTC']);
     $this->account = WhatsappAccount::factory()->open()->for($this->owner)->create();
     $this->ana = WhatsappTarget::factory()->contact()->create(['whatsapp_account_id' => $this->account->id, 'name' => 'Ana', 'last_message_at' => now()]);
 });
@@ -76,10 +76,10 @@ test('a conversation with the AI writes the message, takes changes, and knows th
         ->assertDispatched('whatsapp-use-draft', text: 'Bora sim, sexta 13h fechado!');
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->ana->friendly_id])
+        ->test(ChatsPage::class, ['conversationId' => $this->ana->conversation->friendly_id])
         ->dispatch('whatsapp-use-draft', text: 'Bora sim, sexta 13h fechado!')
         ->assertSet('text', 'Bora sim, sexta 13h fechado!')
-        ->assertDispatched('whatsapp-chat-drafted');
+        ->assertDispatched('chat-reply');
 });
 
 test('the AI answers the picked messages together, or writes from the request alone', function () {
@@ -123,7 +123,7 @@ test('a message sent from the AI leads back to its conversation, and the next on
     $written = WhatsappDraftMessage::factory()->fromAssistant()->for($conversation, 'conversation')->create(['body' => 'Bora!']);
 
     $screen = Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->ana->friendly_id])
+        ->test(ChatsPage::class, ['conversationId' => $this->ana->conversation->friendly_id])
         ->dispatch('whatsapp-use-draft', text: 'Bora!', draftMessageId: $written->friendly_id)
         ->call('send')
         ->assertSet('draftMessageId', null);

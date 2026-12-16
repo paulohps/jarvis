@@ -3,15 +3,23 @@
     the sender (in a group or channel), the text as the channel renders it,
     the files, the reactions and the thread count; on hover, what the
     channel allows (react, reply in a thread, edit, delete) and what Jarvis
-    adds (pick for the AI or a reminder).
+    adds (pick for the AI or a reminder). Where the channel quotes, answer
+    it quoting. On WhatsApp ($whatsappRow) also what only WhatsApp has: the
+    message it answers and the forwarded mark, a location, contacts or a
+    poll, voice notes and videos played in place, the ticks and the star,
+    and forwarding, starring and the message's info.
 
     Expects: $message (ChatMessageData), $capabilities, $timezone,
-    $startsRun, $showsSender, $inThread, $selected, $canRemind, $quickReactions.
+    $startsRun, $showsSender, $inThread, $selected, $canRemind, $quickReactions,
+    $whatsappRow (WhatsappChatMessage|null), $draftedIn (the conversation
+    with the AI it was written in, or null).
 --}}
 @php
     $sentAt = $message->sentAt->setTimezone($timezone);
     $isSelected = in_array($message->id, $selected, true);
     $isSystem = $message->kind === 'system';
+    $whatsappRow ??= null;
+    $draftedIn ??= null;
 @endphp
 
 @if ($isSystem)
@@ -51,13 +59,32 @@
                 </p>
             @endif
 
+            @if ($whatsappRow !== null)
+                <x-whatsapp.message-context :message="$whatsappRow" />
+            @endif
+
             @if ($message->html !== '')
                 <div class="chat-body break-words whitespace-pre-wrap" data-chat-body>{!! $message->html !!}</div>
+            @elseif ($message->files === [] && filled($message->text) && ($whatsappRow === null || $whatsappRow->payload === null))
+                {{-- What WhatsApp sends as no text (view once, a call, an invite…): its label, as WhatsApp sums it up. --}}
+                @php $bubbleSummary = $whatsappRow?->summary(); @endphp
+                <p class="flex items-start gap-2 text-[0.875rem] italic opacity-80" data-chat-body data-chat-unsupported>
+                    <x-icon :name="$bubbleSummary['icon'] ?? 'chat-bubble-left'" class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                    <span>{{ $message->text }}</span>
+                </p>
+            @endif
+
+            @if ($whatsappRow !== null)
+                <x-whatsapp.message-payload :message="$whatsappRow" />
             @endif
 
             @foreach ($message->files as $file)
                 <div wire:key="file-{{ $message->id }}-{{ $file->id }}" class="mt-1" data-chat-file="{{ $file->id }}" data-chat-file-kind="{{ $file->kind }}">
-                    @if ($file->kind === 'image' && $file->url !== null)
+                    @if ($whatsappRow !== null && $file->kind === 'video' && $whatsappRow->canDownloadMedia())
+                        <x-whatsapp.video-player :message="$whatsappRow" data-chat-media-inline="video" />
+                    @elseif ($whatsappRow !== null && $file->kind === 'audio' && $whatsappRow->canDownloadMedia())
+                        <x-whatsapp.audio-player :message="$whatsappRow" data-chat-media-inline="audio" />
+                    @elseif ($file->kind === 'image' && $file->url !== null)
                         <a href="{{ $file->url }}" target="_blank" rel="noopener" class="block">
                             <img src="{{ $file->url }}" alt="{{ $file->name }}" loading="lazy" class="block max-h-[338px] min-h-16 max-w-full rounded-control bg-fill object-contain" />
                         </a>
@@ -72,7 +99,7 @@
                         </a>
                     @else
                         <p class="flex items-center gap-2 text-sm text-chat-meta">
-                            <x-icon name="document" class="size-5 shrink-0" aria-hidden="true" />{{ $file->name }} · {{ __('Open it on the channel') }}
+                            <x-icon name="document" class="size-5 shrink-0" aria-hidden="true" />{{ $file->name }} · {{ $whatsappRow !== null ? __('Too big. See it on the phone.') : __('Open it on the channel') }}
                         </p>
                     @endif
                 </div>
@@ -82,7 +109,21 @@
                 @if ($message->editedAt !== null && ! $message->isDeleted())
                     <span data-chat-edited>{{ __('edited') }}</span>
                 @endif
+                @if ($draftedIn !== null)
+                    <button type="button" class="-my-1 grid size-5 place-items-center rounded-full hover:bg-fill hover:text-chat-text focus:outline-none focus-visible:ring-2 focus-visible:ring-tint"
+                            x-on:click.stop="$dispatch('whatsapp-draft', { conversationId: @js($draftedIn), sentMessageId: @js($message->id) })"
+                            x-tooltip="{{ __('Written with AI: open its conversation') }}" aria-label="{{ __('Written with AI: open its conversation') }}"
+                            data-chat-drafted="{{ $draftedIn }}">
+                        <x-icon name="sparkles" class="size-3.5" aria-hidden="true" />
+                    </button>
+                @endif
+                @if ($whatsappRow?->starred_at !== null)
+                    <x-icon name="star" solid class="size-3" :aria-label="__('Starred')" data-chat-starred />
+                @endif
                 <time datetime="{{ $message->sentAt->toIso8601String() }}" x-tooltip="{{ $sentAt->isoFormat('LLLL') }}">{{ $sentAt->format('H:i') }}</time>
+                @if ($whatsappRow !== null && $message->fromMe)
+                    <x-whatsapp.receipt :receipt="$whatsappRow->receipt" />
+                @endif
             </p>
 
             @if ($message->reactions !== [])
@@ -134,6 +175,19 @@
 
                 @if (! $inThread && $capabilities->threads)
                     <x-whatsapp.chat-action icon="chat-bubble-left-ellipsis" :title="__('Reply in thread')" size="sm" wire:click="openThread('{{ $message->id }}')" data-chat-reply-thread="{{ $message->id }}" />
+                @endif
+
+                @if (! $inThread && $capabilities->quotes && $capabilities->send)
+                    <x-whatsapp.chat-action icon="arrow-uturn-left" :title="__('Reply')" size="sm" wire:click="reply('{{ $message->id }}')" data-chat-reply="{{ $message->id }}" />
+                @endif
+
+                @if ($whatsappRow !== null)
+                    <x-whatsapp.chat-action icon="arrow-uturn-right" :title="__('Forward')" size="sm" wire:click="startForward('{{ $message->id }}')" data-chat-forward="{{ $message->id }}" />
+                    <x-whatsapp.chat-action icon="star" :title="$whatsappRow->starred_at === null ? __('Star') : __('Unstar')" size="sm" :active="$whatsappRow->starred_at !== null"
+                                            wire:click="toggleStar('{{ $message->id }}')" data-chat-star="{{ $message->id }}" />
+                    @if ($message->fromMe)
+                        <x-whatsapp.chat-action icon="information-circle" :title="__('Message info')" size="sm" wire:click="openMessageInfo('{{ $message->id }}')" data-chat-message-info="{{ $message->id }}" />
+                    @endif
                 @endif
 
                 @if (! $inThread)

@@ -34,7 +34,7 @@ Everything provider-specific goes through `App\Services\Chats\ChatProviderDriver
 Pin, archive, mute, unread mark, nickname and priority go through `ChangesChatConversation::change()`: `driver->entryChanged()` first (WhatsApp writes the target and tells the phone, and may throw), then the entry. Slack does nothing there. Never `forceFill()` these columns on the entry in a new Action. Example: `app/Actions/Chats/PinChatConversation.php`.
 
 ## Authorize with AuthorizesChats
-Every Action starts with `authorizeConversation($actor, $conversation)`: `chats` module, the provider switched on for the user (`User::hasChatProvider()`: on for the workspace AND the member, in `chat_provider_workspace(_user)`, super admin always), and ownership. WhatsApp Actions underneath also require the `whatsapp` module. Look up conversations by `friendly_id` with `ofUser($actor)` (`FindsChatConversations`).
+Every Action starts with `authorizeConversation($actor, $conversation)`: `chats` module (the `access-module` gate lets the `whatsapp` module in too: `User::usesChats()`), the provider switched on for the user (`User::hasChatProvider()`: on for the workspace AND the member, in `chat_provider_workspace(_user)`; WhatsApp is always on with the `whatsapp` module; super admin always), and ownership. WhatsApp Actions underneath also require the `whatsapp` module. Look up conversations by `friendly_id` with `ofUser($actor)` (`FindsChatConversations`).
 
 ## Bulk actions do not announce each conversation
 `ApplyChatConversationsBulkAction` (max 50) runs the single-conversation Actions and counts provider refusals as failed without stopping. While it runs, `ApplyChatConversationsBulkAction::isRunning()` is true and WhatsApp skips its per-chat broadcasts. The screen reloads once. New bulk operations must keep that flag.
@@ -58,13 +58,13 @@ Slack broadcasts `ChatConversationUpdated` (`.chat.conversation.updated`, queue 
 `ChatsPage` renders the conversation list in `@island(name: 'conversations')`. Call `refreshList()` (not `unset()` alone) when an action changes the list. `rendered()` then sends the island once. Rows act through `$wire`, and one shared menu serves every row. See `.ai/rules/livewire.md`. The partial is `resources/views/livewire/chats/partials/conversation-list.blade.php`.
 
 ## Field ids must not shadow form properties
-A TallStackUI input takes its `wire:model` as `id`. A field named `tagName`, `action`, `submit`… hides the form's property and breaks Livewire's morph (the inbox's dialogs stopped opening). Give such fields their own `id`. `tests/Feature/ChatFormFieldNamesTest.php` scans the inbox and the WhatsApp chat.
+A TallStackUI input takes its `wire:model` as `id`. A field named `tagName`, `action`, `submit`… hides the form's property and breaks Livewire's morph (the inbox's dialogs stopped opening). Give such fields their own `id`. `tests/Feature/ChatFormFieldNamesTest.php` scans the chat screen.
 
 ## AI triage is separate from the user's priority
 `RequestChatTriage` (max 20 unread) marks `ai_triage_requested_at` and queues `TriageChatConversations` (`ChatTriageAgent`, purpose `chat_reply`). Only `ai_*` columns are written (on the WhatsApp target too), never `priority`. Reading the conversation clears them (`HasAiTriage`). Sort `ai` uses `aiUrgencyFirst()`.
 
 ## Tags and contacts are per user and per layer
-`ChatTag` (inbox) and `WhatsappTag` (WhatsApp screen) are separate tables. The migration copied the old WhatsApp tags once, but nothing syncs them afterwards. `ChatContact` links one person's conversations across providers. Both are the user's own, never shared.
+`ChatTag` (the chat screen) and `WhatsappTag` (only the `whatsapp/*` API and the apps now) are separate tables. The migration copied the old WhatsApp tags once, but nothing syncs them afterwards. `ChatContact` links one person's conversations across providers. Both are the user's own, never shared.
 
 ## Provider rows are lookups
 `chat_providers` rows (`whatsapp`, `slack`) come from `LookupSeeder`, match `ChatProvider::WHATSAPP`/`SLACK` and are found with `ChatProvider::idFor()`. A data migration that needs them must insert them itself, because seeders run after migrations (the WhatsApp backfill once left every chat without an entry).
@@ -74,3 +74,6 @@ New routes under `routes/api.php` `chats.*` must be described in `docs/api/v1.ya
 
 ## Tests
 Seed `LookupSeeder`, create the user `inWorkspace($workspace, [Module::CHATS, Module::WHATSAPP])`, sync `chatProviders()` on both the workspace and the membership, then `forgetMemberships()`. Fake both providers with `FakeEvolutionApi::install(); FakeSlackApi::alongside();`. A WhatsApp entry appears by saving a target with `last_message_at`. Slack uses `ChatConversation::factory()->forSlack($slackConversation)`. Template: `tests/Feature/ChatPollTest.php`.
+
+## One chat screen; what only a channel has lives in a concern
+There is one chat screen, `ChatsPage` (the WhatsApp-only screen is gone; `/whatsapp/chat?chat=wtgt_…` stays as `WhatsappChatRedirectController`, because notifications, pushes and the apps' deep links carry it). What is generic goes through `ChatCapabilities` (e.g. `quotes` for a quoted reply, `OutgoingChatMessage::$replyToId`). What only one channel has goes in a concern of the page (`app/Livewire/Chats/Concerns/HandlesWhatsappConversations.php`: the shown messages' `WhatsappChatMessage` rows, star, message info, forward, privacy, new chat/group, typing, media, the AI draft assistant), shown only when that channel's conversation is open (`$whatsappChat !== null`). The conversation menu lists what works on every channel first, then a section per channel (`data-chat-menu-section="<slug>"`), then shortcuts to the linked contact's conversations on the other channels (`contactConversations`).

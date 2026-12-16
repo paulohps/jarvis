@@ -1,8 +1,9 @@
 <?php
 
+use App\Actions\Chats\ApplyChatConversationsBulkAction;
 use App\Actions\Whatsapp\ApplyWhatsappChatsBulkAction;
 use App\Events\WhatsappChatUpdated;
-use App\Livewire\Whatsapp\Chat;
+use App\Livewire\Chats\ChatsPage;
 use App\Models\Module;
 use App\Models\User;
 use App\Models\WhatsappAccount;
@@ -22,7 +23,7 @@ beforeEach(function () {
     $this->travelTo(CarbonImmutable::parse('2026-10-06 12:00', 'UTC'));
     FakeEvolutionApi::install();
 
-    $this->owner = User::factory()->withModules([Module::WHATSAPP])->create(['timezone' => 'UTC']);
+    $this->owner = User::factory()->withModules([Module::CHATS, Module::WHATSAPP])->create(['timezone' => 'UTC']);
     $this->account = WhatsappAccount::factory()->open()->for($this->owner)->create();
 
     $this->chatWith = function (string $name, array $attributes = []): WhatsappTarget {
@@ -36,6 +37,8 @@ beforeEach(function () {
 
         return $chat;
     };
+    // The entries of the chats on the chat screen.
+    $this->entries = fn (WhatsappTarget ...$chats): array => array_map(fn (WhatsappTarget $chat): string => $chat->conversation()->sole()->friendly_id, $chats);
 });
 
 test('the chats picked are read at once, and what the AI found about them goes', function () {
@@ -44,11 +47,11 @@ test('the chats picked are read at once, and what the AI found about them goes',
     $carla = ($this->chatWith)('Carla', ['unread_count' => 1]);
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class)
+        ->test(ChatsPage::class)
         ->assertSeeHtml('data-chat-bulk-action="read"')
-        ->call('bulkAction', 'read', [$ana->friendly_id, $bruno->friendly_id])
-        ->assertSet('notice', 'Done in 2 chats.')
-        ->assertDontSeeInIsland('data-chat-unread="'.$ana->friendly_id.'"');
+        ->call('bulkAction', 'read', ($this->entries)($ana, $bruno))
+        ->assertSet('notice', 'Done in 2 conversations.')
+        ->assertDontSeeInIsland('data-chat-unread="'.($this->entries)($ana)[0].'"');
 
     expect($ana->fresh())->unread_count->toBe(0)->ai_urgency->toBeNull()->priority->toBe(2)
         ->and($bruno->fresh()->marked_unread)->toBeFalse()
@@ -61,23 +64,23 @@ test('the chats picked are archived and marked unread on the phone too, the list
     $bruno = ($this->chatWith)('Bruno');
 
     $screen = Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $ana->friendly_id])
-        ->call('bulkAction', 'unread', [$ana->friendly_id, $bruno->friendly_id])
-        ->assertSet('chatId', null);
+        ->test(ChatsPage::class, ['conversationId' => ($this->entries)($ana)[0]])
+        ->call('bulkAction', 'unread', ($this->entries)($ana, $bruno))
+        ->assertSet('conversationId', null);
 
     expect($ana->fresh()->marked_unread)->toBeTrue()->and($bruno->fresh()->marked_unread)->toBeTrue();
     Http::assertSent(fn (HttpRequest $request): bool => str_contains($request->url(), '/chat/markChatUnread/'));
 
-    $screen->call('bulkAction', 'archive', [$ana->friendly_id, $bruno->friendly_id])
-        ->assertSet('notice', 'Done in 2 chats.');
+    $screen->call('bulkAction', 'archive', ($this->entries)($ana, $bruno))
+        ->assertSet('notice', 'Done in 2 conversations.');
 
     expect($ana->fresh()->isArchived())->toBeTrue()->and($bruno->fresh()->isArchived())->toBeTrue();
     Http::assertSent(fn (HttpRequest $request): bool => str_contains($request->url(), '/chat/archiveChat/'));
     Event::assertNotDispatched(WhatsappChatUpdated::class);
 
     $screen->set('showArchived', true)
-        ->assertSeeInIsland('data-chat-bulk-action="unarchive"')
-        ->call('bulkAction', 'unarchive', [$ana->friendly_id]);
+        ->assertSeeHtml('data-chat-bulk-action="unarchive"')
+        ->call('bulkAction', 'unarchive', ($this->entries)($ana));
 
     expect($ana->fresh()->isArchived())->toBeFalse()->and($bruno->fresh()->isArchived())->toBeTrue();
 });
@@ -87,16 +90,16 @@ test('the chats picked are muted, and lose the user\'s priority or the AI\'s, on
     $bruno = ($this->chatWith)('Bruno', ['priority' => 4]);
 
     $screen = Livewire::actingAs($this->owner)
-        ->test(Chat::class)
-        ->call('bulkAction', 'mute', [$ana->friendly_id, $bruno->friendly_id]);
+        ->test(ChatsPage::class)
+        ->call('bulkAction', 'mute', ($this->entries)($ana, $bruno));
 
     expect($ana->fresh()->isMuted())->toBeTrue()->and($bruno->fresh()->isMuted())->toBeTrue();
 
-    $screen->call('bulkAction', 'clear_ai', [$ana->friendly_id]);
+    $screen->call('bulkAction', 'clear_ai', ($this->entries)($ana));
     expect($ana->fresh())->ai_urgency->toBeNull()->ai_summary->toBeNull()->priority->toBe(1);
 
-    $screen->call('bulkAction', 'clear_priority', [$ana->friendly_id, $bruno->friendly_id])
-        ->call('bulkAction', 'unmute', [$ana->friendly_id]);
+    $screen->call('bulkAction', 'clear_priority', ($this->entries)($ana, $bruno))
+        ->call('bulkAction', 'unmute', ($this->entries)($ana));
     expect($ana->fresh())->priority->toBeNull()->isMuted()->toBeFalse()
         ->and($bruno->fresh())->priority->toBeNull()->isMuted()->toBeTrue();
 });
@@ -107,24 +110,29 @@ test('a chat WhatsApp refuses is counted apart, and the others go on', function 
     FakeEvolutionApi::install(['archiveChat' => Http::sequence()->push(['error' => 'boom'], 500)->push(['archived' => true])]);
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class)
-        ->call('bulkAction', 'archive', [$ana->friendly_id, $bruno->friendly_id])
-        ->assertSet('error', 'WhatsApp did not take 1 chat. Try it again in a moment.');
+        ->test(ChatsPage::class)
+        ->call('bulkAction', 'archive', ($this->entries)($ana, $bruno))
+        ->assertSet('error', 'The channel did not take 1 conversation. Try it again in a moment.');
 
     expect(collect([$ana->fresh(), $bruno->fresh()])->filter->isArchived())->toHaveCount(1);
 });
 
-test('nothing is done to too many chats, to an unknown action, nor to another user\'s number', function () {
+test('nothing is done to too many conversations, to an unknown action, nor to another user\'s chats', function () {
     $ana = ($this->chatWith)('Ana', ['unread_count' => 1]);
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class)
-        ->call('bulkAction', 'read', array_map(fn (int $index): string => "wtgt_{$index}", range(1, ApplyWhatsappChatsBulkAction::MAX_CHATS + 1)))
-        ->assertSet('error', 'Up to 50 chats at a time.')
-        ->call('bulkAction', 'delete', [$ana->friendly_id])
+        ->test(ChatsPage::class)
+        ->call('bulkAction', 'read', array_map(fn (int $index): string => "cnv_{$index}", range(1, ApplyChatConversationsBulkAction::MAX_CONVERSATIONS + 1)))
+        ->assertSet('error', 'Up to 50 conversations at a time.')
+        ->call('bulkAction', 'delete', ($this->entries)($ana))
         ->assertSet('error', 'The selected action is invalid.');
 
-    $stranger = User::factory()->withModules([Module::WHATSAPP])->create();
+    $stranger = User::factory()->withModules([Module::CHATS, Module::WHATSAPP])->create();
+
+    Livewire::actingAs($stranger)
+        ->test(ChatsPage::class)
+        ->call('bulkAction', 'read', ($this->entries)($ana))
+        ->assertSet('notice', 'Nothing to change in the conversations picked.');
 
     expect(fn () => app(ApplyWhatsappChatsBulkAction::class)($stranger, $this->account, 'read', [$ana->friendly_id]))
         ->toThrow(AuthorizationException::class)

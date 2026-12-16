@@ -121,6 +121,7 @@ final class WhatsappChatProvider implements ChatProviderDriver
             externalLink: false,
             formatting: 'whatsapp',
             polls: true,
+            quotes: true,
         );
 
         if ($target === null) {
@@ -251,20 +252,26 @@ final class WhatsappChatProvider implements ChatProviderDriver
             throw new ChatProviderException(__('There is nothing to send.'));
         }
 
-        $delivery = $this->guard(function () use ($target, $account, $message) {
+        $replyTo = $message->replyToId === null ? null : $target->chatMessages()->where('friendly_id', $message->replyToId)->first()?->setRelation('target', $target);
+
+        if ($message->replyToId !== null && $replyTo === null) {
+            throw new ChatProviderException(__('The message it answers is no longer in the conversation.'));
+        }
+
+        $delivery = $this->guard(function () use ($target, $account, $message, $replyTo) {
             if ($message->poll !== null) {
                 return $this->sendContent->poll($account->user, $target, $message->poll['name'], $message->poll['options'], $message->poll['selectable_count'] !== 1, now: true);
             }
 
             if ($message->files === []) {
-                return ($this->sendMessage)($account->user, $target, $message->text, now: true);
+                return ($this->sendMessage)($account->user, $target, $message->text, replyTo: $replyTo, now: true);
             }
 
             $delivery = null;
 
             foreach ($message->files as $index => $file) {
                 $upload = new UploadedFile($file->path, $file->name, $file->mime, null, true);
-                $delivery = ($this->sendMessage)($account->user, $target, $index === 0 ? $message->text : '', $upload, now: true);
+                $delivery = ($this->sendMessage)($account->user, $target, $index === 0 ? $message->text : '', $upload, $index === 0 ? $replyTo : null, now: true);
             }
 
             return $delivery;

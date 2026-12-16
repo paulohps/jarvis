@@ -6,8 +6,8 @@
 --}}
 <div class="mx-auto flex w-full max-w-3xl flex-col gap-6">
     <x-ui.inset-grouped-list>
-        <x-ui.list-row :title="__('Chats')" :subtitle="__('WhatsApp in a tab of its own, full screen.')" icon="chat-bubble-oval-left-ellipsis"
-                       :href="route('whatsapp.chat')" target="_blank" rel="noopener" data-whatsapp-link="chat" />
+        <x-ui.list-row :title="__('Chats')" :subtitle="__('Your WhatsApp conversations with the other channels, full screen.')" icon="chat-bubble-oval-left-ellipsis"
+                       :href="route('chats.chat')" target="_blank" rel="noopener" data-whatsapp-link="chat" />
         <x-ui.list-row :title="__('Messages')" :subtitle="__('Send now, or schedule once or on a recurring schedule.')" icon="chat-bubble-left-right"
                        :href="route('whatsapp.messages.index')" wire:navigate data-whatsapp-link="messages" />
         <x-ui.list-row :title="__('History')" :subtitle="__('Every message sent from your numbers, with its status.')" icon="clock"

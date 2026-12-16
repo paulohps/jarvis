@@ -1642,5 +1642,13 @@
     "Manage accesses": "Manage accesses",
     "New access to this conversation": "New access to this conversation",
     "Install on": "Install on",
-    "Lost it? Revoke this access and create another.": "Lost it? Revoke this access and create another."
+    "Lost it? Revoke this access and create another.": "Lost it? Revoke this access and create another.",
+    "From the number": "From the number",
+    "New WhatsApp chat": "New WhatsApp chat",
+    "New WhatsApp group": "New WhatsApp group",
+    "Open on :channel: :name": "Open on :channel: :name",
+    "Pick one of your WhatsApp numbers.": "Pick one of your WhatsApp numbers.",
+    "The message it answers is no longer in the conversation.": "The message it answers is no longer in the conversation.",
+    "This channel does not quote messages.": "This channel does not quote messages.",
+    "Your WhatsApp conversations with the other channels, full screen.": "Your WhatsApp conversations with the other channels, full screen."
 }

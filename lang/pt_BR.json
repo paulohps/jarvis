@@ -1820,5 +1820,13 @@
     "Manage accesses": "Gerenciar acessos",
     "New access to this conversation": "Novo acesso a esta conversa",
     "Install on": "Instalar em",
-    "Lost it? Revoke this access and create another.": "Perdeu? Revogue esse acesso e crie outro."
+    "Lost it? Revoke this access and create another.": "Perdeu? Revogue esse acesso e crie outro.",
+    "From the number": "Do número",
+    "New WhatsApp chat": "Nova conversa no WhatsApp",
+    "New WhatsApp group": "Novo grupo no WhatsApp",
+    "Open on :channel: :name": "Abrir no :channel: :name",
+    "Pick one of your WhatsApp numbers.": "Escolha um dos seus números de WhatsApp.",
+    "The message it answers is no longer in the conversation.": "A mensagem respondida não está mais na conversa.",
+    "This channel does not quote messages.": "Este canal não responde citando mensagens.",
+    "Your WhatsApp conversations with the other channels, full screen.": "Suas conversas do WhatsApp junto com os outros canais, em tela cheia."
 }

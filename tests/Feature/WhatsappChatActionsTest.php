@@ -1,7 +1,7 @@
 <?php
 
 use App\Actions\Whatsapp\HandleEvolutionWebhook;
-use App\Livewire\Whatsapp\Chat;
+use App\Livewire\Chats\ChatsPage;
 use App\Livewire\Whatsapp\ChatContent;
 use App\Livewire\Whatsapp\ChatDetails;
 use App\Livewire\Whatsapp\NewGroup;
@@ -31,7 +31,7 @@ beforeEach(function () {
     FakeEvolutionApi::install();
     config(['services.evolution.webhook_secret' => 'shared-secret']);
 
-    $this->owner = User::factory()->withModules([Module::WHATSAPP])->create(['timezone' => 'UTC']);
+    $this->owner = User::factory()->withModules([Module::CHATS, Module::WHATSAPP])->create(['timezone' => 'UTC']);
     $this->token = $this->owner->createToken('iPhone')->plainTextToken;
     $this->account = WhatsappAccount::factory()->open()->for($this->owner)->create(['instance_name' => 'jarvis', 'phone_number' => '+5511900000000']);
     $this->ana = WhatsappTarget::factory()->contact()->create(['whatsapp_account_id' => $this->account->id, 'name' => 'Ana', 'jid' => '5511911110000@s.whatsapp.net', 'last_message_at' => now()]);
@@ -150,7 +150,7 @@ test('a reply quotes the message, mentions reach a group, and both show once sen
     $question = WhatsappChatMessage::factory()->create(['whatsapp_target_id' => $this->family->id, 'external_id' => 'Q1', 'sender_jid' => $this->bruno->jid, 'body' => 'Quem traz o bolo?']);
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->family->friendly_id])
+        ->test(ChatsPage::class, ['conversationId' => $this->family->conversation->friendly_id])
         ->call('reply', $question->friendly_id)
         ->assertSeeHtml('data-chat-reply-bar="'.$question->friendly_id.'"')
         ->set('text', 'Eu levo, @5511911110000 traz o café')
@@ -223,18 +223,18 @@ test('the owner edits and deletes for everyone what the number sent, within what
     $theirs = WhatsappChatMessage::factory()->create(['whatsapp_target_id' => $this->ana->id, 'external_id' => 'T1', 'body' => 'Dela', 'sent_at' => now()->subMinute()]);
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->ana->friendly_id])
+        ->test(ChatsPage::class, ['conversationId' => $this->ana->conversation->friendly_id])
         ->assertSeeHtml('data-chat-edit="'.$recent->friendly_id.'"')
         ->assertDontSeeHtml('data-chat-edit="'.$theirs->friendly_id.'"')
-        ->assertDontSeeHtml('data-chat-delete-everyone="'.$old->friendly_id.'"')
+        ->assertDontSeeHtml('data-chat-delete="'.$old->friendly_id.'"')
         ->call('startEdit', $recent->friendly_id)
         ->assertSet('editText', 'Chego às 8')
         ->set('editText', 'Chego às 9')
         ->call('saveEdit')
         ->assertHasNoErrors()
         ->assertSet('showEdit', false)
-        ->call('confirmDeleteForEveryone', $recent->friendly_id)
-        ->call('deleteForEveryone')
+        ->call('deleteMessage', $recent->friendly_id)
+        ->assertSet('error', null)
         ->call('toggleStar', $theirs->friendly_id)
         ->call('openMessageInfo', $recent->friendly_id)
         ->assertSeeHtml('data-chat-message-info-modal="'.$recent->friendly_id.'"');
@@ -256,13 +256,15 @@ test('the owner edits and deletes for everyone what the number sent, within what
 test('chats are archived, marked unread, muted and blocked, from the web and the apps', function () {
     WhatsappChatMessage::factory()->create(['whatsapp_target_id' => $this->ana->id, 'external_id' => 'LAST1', 'sent_at' => now()]);
 
+    $entry = $this->ana->conversation->friendly_id;
+
     Livewire::actingAs($this->owner)
-        ->test(Chat::class)
-        ->call('archiveChat', $this->ana->friendly_id, true)
-        ->assertDontSeeInIsland('data-chat-item="'.$this->ana->friendly_id.'"')
+        ->test(ChatsPage::class)
+        ->call('archive', $entry, true)
+        ->assertDontSeeInIsland('data-chat-item="'.$entry.'"')
         ->set('showArchived', true)
-        ->assertSeeInIsland('data-chat-item="'.$this->ana->friendly_id.'"')
-        ->call('markChatUnread', $this->ana->friendly_id, true);
+        ->assertSeeInIsland('data-chat-item="'.$entry.'"')
+        ->call('markUnread', $entry, true);
 
     expect(($this->sent)('/chat/archiveChat/')->sole()->data())->toBe(['archive' => true, 'lastMessage' => ['key' => ['remoteJid' => $this->ana->jid, 'fromMe' => false, 'id' => 'LAST1'], 'messageTimestamp' => now()->getTimestamp()], 'chat' => $this->ana->jid])
         ->and(($this->sent)('/chat/markChatUnread/')->count())->toBe(1)

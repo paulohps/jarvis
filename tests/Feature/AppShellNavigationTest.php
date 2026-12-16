@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\ChatProvider;
 use App\Models\Locale;
 use App\Models\Module;
 use App\Models\User;
@@ -148,43 +149,38 @@ test('the admin screens have their own sidebar section above the tools', functio
         ], false);
 });
 
-test('WhatsApp and Chats are one entry, by what the user does: inbox, scheduled, history and channels', function () {
-    $this->actingAs(User::factory()->withModules([Module::WHATSAPP])->create())
-        ->get('/')
-        ->assertSeeInOrder([
-            'data-navigation-group="messaging"',
-            'href="'.route('whatsapp.chat').'"',
-            'data-navigation-item="chats-inbox"',
-            'data-navigation-item="chats-scheduled"',
-            'data-navigation-item="chats-history"',
-            'href="'.route('whatsapp.accounts.index').'"',
-            'data-navigation-item="chats-channels"',
-        ], false)
-        ->assertDontSee('data-navigation-item="whatsapp"', false);
-
-    $this->actingAs(User::factory()->withModules([Module::WHATSAPP, Module::CHATS])->create())
-        ->get('/')
-        ->assertSeeInOrder([
-            'href="'.route('chats.chat').'"',
-            'data-navigation-item="chats-inbox"',
-            'href="'.route('chats.scheduled').'"',
-            'data-navigation-item="chats-scheduled"',
-            'href="'.route('chats.history').'"',
-            'data-navigation-item="chats-history"',
-            'href="'.route('chats.index').'"',
-            'data-navigation-item="chats-channels"',
-        ], false)
-        ->assertDontSee('href="'.route('whatsapp.chat').'"', false)
-        ->assertDontSee('href="'.route('whatsapp.messages.index').'"', false);
-
-    $this->actingAs(User::factory()->withModules([Module::CHATS])->create())
-        ->get('/')
-        ->assertSee('data-navigation-item="chats-inbox"', false)
-        ->assertSee('data-navigation-item="chats-scheduled"', false);
+test('WhatsApp and Chats are one entry, by what the user does: inbox, scheduled, history and channels, all on the chat screens', function () {
+    foreach ([[Module::WHATSAPP], [Module::WHATSAPP, Module::CHATS], [Module::CHATS]] as $modules) {
+        $this->actingAs(User::factory()->withModules($modules)->create())
+            ->get('/')
+            ->assertSeeInOrder([
+                'data-navigation-group="messaging"',
+                'href="'.route('chats.chat').'"',
+                'data-navigation-item="chats-inbox"',
+                'href="'.route('chats.scheduled').'"',
+                'data-navigation-item="chats-scheduled"',
+                'href="'.route('chats.history').'"',
+                'data-navigation-item="chats-history"',
+                'href="'.route('chats.index').'"',
+                'data-navigation-item="chats-channels"',
+            ], false)
+            ->assertDontSee('href="'.route('whatsapp.chat').'"', false)
+            ->assertDontSee('data-navigation-item="whatsapp"', false);
+    }
 
     $this->actingAs(User::factory()->withModules([Module::SHOPPING])->create())
         ->get('/')
         ->assertDontSee('data-navigation-group="messaging"', false);
+});
+
+test('with the WhatsApp module alone the chat screens open, only on WhatsApp', function () {
+    $user = User::factory()->withModules([Module::WHATSAPP])->create();
+
+    $this->actingAs($user)->get(route('chats.chat'))->assertOk();
+    $this->actingAs($user)->get(route('chats.index'))->assertOk();
+
+    expect($user->hasChatProvider(ChatProvider::WHATSAPP))->toBeTrue()
+        ->and($user->hasChatProvider(ChatProvider::SLACK))->toBeFalse();
 });
 
 test('the screens of a group are tabs over the page, the one shown marked', function () {

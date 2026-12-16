@@ -39,25 +39,27 @@ final readonly class SendChatMessage
      * @throws ValidationException
      * @throws ChatProviderException
      */
-    public function __invoke(User $actor, ChatConversation $conversation, ?string $text, array $files = [], ?string $threadId = null): ChatMessageData
+    public function __invoke(User $actor, ChatConversation $conversation, ?string $text, array $files = [], ?string $threadId = null, ?string $replyToId = null): ChatMessageData
     {
         $this->authorizeConversation($actor, $conversation);
 
         $driver = $this->registry->for($conversation);
         $capabilities = $driver->capabilities($conversation);
 
-        /** @var array{text: string|null, files: list<OutgoingChatFile>, thread_id: string|null} $validated */
+        /** @var array{text: string|null, files: list<OutgoingChatFile>, thread_id: string|null, reply_to: string|null} $validated */
         $validated = Validator::make(
-            ['text' => filled($text) ? mb_trim((string) $text) : null, 'files' => $files, 'thread_id' => $threadId],
+            ['text' => filled($text) ? mb_trim((string) $text) : null, 'files' => $files, 'thread_id' => $threadId, 'reply_to' => $replyToId],
             [
                 'text' => ['nullable', 'string', 'max:'.self::MAX_LENGTH, 'required_without:files'],
                 'files' => ['array', 'max:'.self::MAX_FILES, $capabilities->files ? 'nullable' : 'prohibited'],
                 'thread_id' => ['nullable', 'string', $capabilities->threads ? 'nullable' : 'prohibited'],
+                'reply_to' => ['nullable', 'string', $capabilities->quotes ? 'nullable' : 'prohibited'],
             ],
             [
                 'text.required_without' => __('Write something or attach a file.'),
                 'files.prohibited' => __('This channel does not take files.'),
                 'thread_id.prohibited' => __('This channel has no threads.'),
+                'reply_to.prohibited' => __('This channel does not quote messages.'),
             ],
             ['text' => __('message'), 'files' => __('files')],
         )->validate();
@@ -66,6 +68,6 @@ final readonly class SendChatMessage
             throw ValidationException::withMessages(['text' => __('Nothing can be sent to this conversation right now.')]);
         }
 
-        return $driver->send($conversation, new OutgoingChatMessage((string) $validated['text'], $validated['files'], $validated['thread_id']));
+        return $driver->send($conversation, new OutgoingChatMessage((string) $validated['text'], $validated['files'], $validated['thread_id'], replyToId: $validated['reply_to']));
     }
 }

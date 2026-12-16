@@ -57,7 +57,7 @@ Polls went in as a flag plus a payload on the outgoing DTO. Forwards went in wit
     - Report refusals through `guard()` → `$error` and successes through `$notice`.
     - Add a `data-*` hook for tests (`data-chat-poll-open`).
     - Put every string in `lang/en.json` and `lang/pt_BR.json`.
-11. **WhatsApp screen parity.** When the feature exists on WhatsApp, the WhatsApp screen (`app/Livewire/Whatsapp/Chat.php`) and `api/v1/whatsapp/*` usually have their own path through the same WhatsApp Action. Keep both working.
+11. **WhatsApp parity.** There is one chat screen. When a feature exists only on WhatsApp, put it in `app/Livewire/Chats/Concerns/HandlesWhatsappConversations.php`, shown when `$whatsappChat !== null`; `api/v1/whatsapp/*` usually has its own path through the same WhatsApp Action. Keep both working.
 
 ## B. Adding a provider
 
@@ -91,6 +91,6 @@ Polls went in as a flag plus a payload on the outgoing DTO. Forwards went in wit
 - [ ] Scheduling: column + cast + fillable, validated in `ScheduleChatMessage`, sent in `SendChatScheduledMessage`, recorded per slot, files stored/forgotten
 - [ ] API route in `chats.` group + throttle + docs; `ApiSurfaceTest` green
 - [ ] UI gated on the capability, `refreshList()` after list changes, field ids safe, `data-*` hook, en + pt_BR strings
-- [ ] WhatsApp screen / `whatsapp/*` API still work if they share the Action
+- [ ] The `whatsapp/*` API still works if it shares the Action
 - [ ] New provider: lookup row, morph alias, registry entry, factories, fake with `alongside()`, events on `chats` queue, README/env
 - [ ] `php artisan test --compact --filter=Chat`, pint, phpstan

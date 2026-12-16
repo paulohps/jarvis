@@ -1,6 +1,6 @@
 <?php
 
-use App\Livewire\Whatsapp\Chat;
+use App\Livewire\Chats\ChatsPage;
 use App\Models\Module;
 use App\Models\User;
 use App\Models\WhatsappAccount;
@@ -20,7 +20,7 @@ beforeEach(function () {
     FakeEvolutionApi::install();
     config(['services.evolution.webhook_secret' => 'shared-secret']);
 
-    $this->owner = User::factory()->withModules([Module::WHATSAPP])->create(['timezone' => 'UTC']);
+    $this->owner = User::factory()->withModules([Module::CHATS, Module::WHATSAPP])->create(['timezone' => 'UTC']);
     $this->account = WhatsappAccount::factory()->open()->for($this->owner)->create();
     $this->ana = '5511911110000@s.whatsapp.net';
     $this->chat = WhatsappTarget::factory()->contact()->create(['whatsapp_account_id' => $this->account->id, 'jid' => $this->ana, 'name' => null, 'last_message_at' => now()]);
@@ -52,7 +52,7 @@ test('a sent message shows its ticks, which only go up as WhatsApp reports them'
     expect($message->fresh()->receipt)->toBe(WhatsappChatMessage::RECEIPT_READ);
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->chat->friendly_id])
+        ->test(ChatsPage::class, ['conversationId' => $this->chat->conversation->friendly_id])
         ->assertSeeHtml('data-chat-receipt="'.WhatsappChatMessage::RECEIPT_READ.'"');
 });
 
@@ -80,10 +80,10 @@ test('syncing a chat brings its name, picture, missing messages and ticks from W
     ]])]);
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->chat->friendly_id])
-        ->call('syncChat')
+        ->test(ChatsPage::class, ['conversationId' => $this->chat->conversation->friendly_id])
+        ->call('syncConversation')
         ->assertSet('error', null)
-        ->assertSet('notice', 'Chat in sync with WhatsApp: 2 messages brought in.')
+        ->assertSet('notice', 'Conversation synced.')
         ->assertSeeHtml('data-chat-picture');
 
     $receipts = WhatsappChatMessage::query()->orderBy('external_id')->pluck('receipt', 'external_id')->all();
@@ -98,16 +98,16 @@ test('syncing a group takes its subject and picture from the group', function ()
     FakeEvolutionApi::install(['groupInfo' => ['id' => $group->jid, 'subject' => 'Família', 'pictureUrl' => 'https://pps.whatsapp.net/family.jpg']]);
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $group->friendly_id])
-        ->call('syncChat')
-        ->assertSet('notice', 'Chat in sync with WhatsApp.');
+        ->test(ChatsPage::class, ['conversationId' => $group->conversation->friendly_id])
+        ->call('syncConversation')
+        ->assertSet('notice', 'Conversation synced.');
 
     expect($group->fresh()->only('name', 'picture_url'))->toBe(['name' => 'Família', 'picture_url' => 'https://pps.whatsapp.net/family.jpg']);
     Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), '/chat/fetchProfilePictureUrl/'));
     Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '/chat/findMessages/') && ! isset($request['where']['key']['remoteJidAlt']));
 });
 
-test('a group shows who sent each run of messages with their picture, asked of WhatsApp once a day', function () {
+test('a group shows who sent each run of messages with the picture known of them', function () {
     $group = WhatsappTarget::factory()->create(['whatsapp_account_id' => $this->account->id, 'jid' => '120363000000000001@g.us', 'last_message_at' => now()]);
     $bia = '5511933330000@s.whatsapp.net';
     $carlos = '5511944440000@s.whatsapp.net';
@@ -121,22 +121,12 @@ test('a group shows who sent each run of messages with their picture, asked of W
     }
 
     $component = Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $group->friendly_id])
-        ->assertSeeHtml('$wire.loadSenderPictures()')
+        ->test(ChatsPage::class, ['conversationId' => $group->conversation->friendly_id])
         ->assertSeeHtml('src="https://pps.whatsapp.net/carlos.jpg"');
 
     // One avatar and one name per run of messages from the same sender.
     expect(substr_count($component->html(), 'data-chat-sender-avatar="'.$bia.'"'))->toBe(1)
         ->and(substr_count($component->html(), 'data-chat-sender>'))->toBe(2);
-
-    $component->call('loadSenderPictures')
-        ->assertSeeHtml('src="'.e(FakeEvolutionApi::PICTURE_URL).'"')
-        ->assertDontSeeHtml('$wire.loadSenderPictures()')
-        ->call('loadSenderPictures');
-
-    // Opening the chat also asks for its presence (WatchWhatsappChatPresence).
-    expect(Http::recorded(fn (Request $request): bool => ! str_contains($request->url(), '/chat/sendPresence/')))->toHaveCount(1);
-    Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '/chat/fetchProfilePictureUrl/') && $request['number'] === $bia);
 });
 
 test('a message deleted for everyone stays, marked, by the webhook or the sync', function () {
@@ -152,8 +142,8 @@ test('a message deleted for everyone stays, marked, by the webhook or the sync',
     expect($message->isRevoked())->toBeTrue()->and($message->body)->toBe('Segredo');
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->chat->friendly_id])
-        ->assertSeeHtml('data-chat-revoked')
+        ->test(ChatsPage::class, ['conversationId' => $this->chat->conversation->friendly_id])
+        ->assertSeeHtml('data-chat-deleted')
         ->assertSee('Segredo');
 
     // A revoke in the history, and the DELETED status the Evolution API keeps, mark it too.
@@ -187,7 +177,7 @@ test('a voice note keeps its length and waveform, and a video its preview, to sh
         ->and($bars[0])->toBeLessThan($bars[8]);
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->chat->friendly_id])
+        ->test(ChatsPage::class, ['conversationId' => $this->chat->conversation->friendly_id])
         ->assertSeeHtml('data-chat-waveform')
         ->assertSee('0:07')
         ->assertSee('1:15')
@@ -197,25 +187,26 @@ test('a voice note keeps its length and waveform, and a video its preview, to sh
 
 test('a nickname shows in place of the WhatsApp name everywhere, and syncs leave it alone', function () {
     $this->chat->update(['name' => 'Ana Souza']);
+    $entry = $this->chat->conversation->friendly_id;
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->chat->friendly_id])
+        ->test(ChatsPage::class, ['conversationId' => $entry])
         ->call('editNickname')
         ->assertSet('showNickname', true)
         ->set('nickname', '  Mãe  ')
         ->call('saveNickname')
         ->assertHasNoErrors()
         ->assertSee('Mãe')
-        ->assertSee('“Ana Souza” on WhatsApp')
+        ->assertSee('“Ana Souza” on the channel')
         ->set('search', 'mãe')
-        ->assertSeeInIsland('data-chat-item="'.$this->chat->friendly_id.'"')
-        ->call('syncChat');
+        ->assertSeeInIsland('data-chat-item="'.$entry.'"')
+        ->call('syncConversation');
 
     expect($this->chat->fresh()->only('name', 'nickname'))->toBe(['name' => 'Ana', 'nickname' => 'Mãe'])
         ->and($this->chat->fresh()->displayName())->toBe('Mãe');
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->chat->friendly_id])
+        ->test(ChatsPage::class, ['conversationId' => $entry])
         ->call('editNickname')
         ->assertSet('nickname', 'Mãe')
         ->set('nickname', '')
@@ -223,8 +214,8 @@ test('a nickname shows in place of the WhatsApp name everywhere, and syncs leave
 
     expect($this->chat->fresh()->displayName())->toBe('Ana');
 
-    Livewire::actingAs(User::factory()->withModules([Module::WHATSAPP])->create())
-        ->test(Chat::class)
-        ->call('openChat', $this->chat->friendly_id)
-        ->assertSet('chatId', null);
+    Livewire::actingAs(User::factory()->withModules([Module::CHATS, Module::WHATSAPP])->create())
+        ->test(ChatsPage::class)
+        ->call('openConversation', $entry)
+        ->assertDontSeeHtml('data-chat-title');
 });

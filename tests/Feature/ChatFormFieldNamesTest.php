@@ -2,7 +2,6 @@
 
 use App\Livewire\Chats\ChatsPage;
 use App\Livewire\Profile\AgentAccesses;
-use App\Livewire\Whatsapp\Chat;
 use App\Models\ChatProvider;
 use App\Models\Module;
 use App\Models\User;
@@ -88,14 +87,20 @@ test('no field of the inbox hides a property of its form, with the schedule dial
     expect(fieldsHidingFormProperties($page->html()))->toBe([]);
 });
 
-test('no field of the whatsapp chat hides a property of its form, with the schedule dialog open', function () {
-    $chat = Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->ana->friendly_id])
-        ->call('startSchedule')
-        ->assertSet('showSchedule', true)
-        ->assertSeeHtml('data-chat-schedule-form');
+test('no field of a whatsapp conversation hides a property of its form, with its whatsapp dialogs open', function () {
+    $page = Livewire::actingAs($this->owner)
+        ->test(ChatsPage::class, ['conversationId' => $this->ana->conversation->friendly_id])
+        ->call('openWhatsappSettings')
+        ->assertSet('showWhatsappSettings', true)
+        ->assertSeeHtml('data-chat-settings-form')
+        ->call('startNewChat')
+        ->assertSet('showNewChat', true)
+        ->assertSeeHtml('data-chat-new-form')
+        ->call('startForward', WhatsappChatMessage::query()->sole()->friendly_id)
+        ->assertSet('showForward', true)
+        ->assertSeeHtml('data-chat-forward-form');
 
-    expect(fieldsHidingFormProperties($chat->html()))->toBe([]);
+    expect(fieldsHidingFormProperties($page->html()))->toBe([]);
 });
 
 test('no field of the agent access form hides a property of its form', function () {

@@ -4512,6 +4512,7 @@ components:
         external_link: { type: boolean, description: 'Conversations and messages have a link on the channel.' }
         formatting: { type: string, enum: [plain, mrkdwn, whatsapp], description: 'How a text sent is formatted.' }
         polls: { type: boolean, description: 'Polls can be sent and scheduled (WhatsApp).' }
+        quotes: { type: boolean, description: 'A message can answer another, quoting it (WhatsApp; on the web chat screen).' }
     ChatAccount:
       type: object
       description: An account the user connected on a channel (a Slack workspace).
