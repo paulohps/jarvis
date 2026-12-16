@@ -74,6 +74,19 @@ test('google login signs in an already linked account', function () {
     expect($account->fresh()->last_used_at)->not->toBeNull();
 });
 
+test('google login remembers the browser, so the session outlives its idle lifetime', function () {
+    $user = User::factory()->create(['email' => 'ana@example.com', 'remember_token' => null]);
+    SocialAccount::factory()->for($user)->create(['provider_user_id' => 'google-1']);
+
+    fakeGoogleUser('ana@example.com', 'google-1');
+
+    $this->get(route('auth.google.callback'))
+        ->assertRedirect(route('dashboard'))
+        ->assertCookie(auth()->guard('web')->getRecallerName());
+
+    expect($user->fresh()->remember_token)->not->toBeNull();
+});
+
 test('google login links existing user on first use', function () {
     $user = User::factory()->create(['email' => 'ana@example.com']);
 

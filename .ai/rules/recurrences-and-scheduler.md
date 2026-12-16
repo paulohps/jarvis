@@ -54,7 +54,7 @@ Supervisors in `config/horizon.php`: `default`, `notifications`, `invoices` (tim
 `chats:send-scheduled` (`SendDueChatScheduledMessages`) only sends the legacy `ChatScheduledMessage`s that have `send_at` and no recurrence (created before recurrences came); every other one, `once` included, goes through the recurrences engine (`ChatScheduledMessage::runScheduledSlot` → `SendChatScheduledSlot` on `chats`). Check both paths when changing chat scheduling.
 
 ## Console commands
-`app/Console/Commands`: `recurrences:dispatch`, `chats:send-scheduled`, `whatsapp:prune-media {--days=}`, `notifications:provision`, `jarvis:install {--name= --email= --password=}`. Commands use the `#[Signature]`/`#[Description]` attributes. `jarvis:install` migrates, seeds lookups and provisions; without a TTY and without the options it cannot create the super admin and exits with failure.
+`app/Console/Commands`: `recurrences:dispatch`, `chats:send-scheduled`, `whatsapp:prune-media {--days=}`, `notifications:provision`, `jarvis:install {--name= --email= --password=}`, `jarvis:mcp-token {email} {--name=} {--revoke}` (see `.ai/rules/mcp.md`). Commands use the `#[Signature]`/`#[Description]` attributes. `jarvis:install` migrates, seeds lookups and provisions; without a TTY and without the options it cannot create the super admin and exits with failure.
 
 ## Testing time
 `$this->travelTo(CarbonImmutable::parse('2026-10-03 12:00:30', 'UTC'))`, owners with `timezone => 'America/Sao_Paulo'`, `Queue::fake()` to assert `RunScheduledSlot` per queue, or run `recurrences:dispatch` twice with the sync queue to prove a slot fires once. See `RecurrenceCalculatorTest.php`, `SaveRecurrenceTest.php`, `DispatchDueRecurrencesTest.php`.

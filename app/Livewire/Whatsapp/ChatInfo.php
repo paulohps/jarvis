@@ -58,9 +58,18 @@ class ChatInfo extends Component
 
     public int $galleryLimit = self::GALLERY_PAGE;
 
-    public function mount(string $chatId, string $tab = self::TAB_SEARCH): void
+    /**
+     * Whether the details offer the nickname, tags and priority the
+     * WhatsApp screen keeps; the inbox has its own (its tags are not the
+     * WhatsApp screen's), so it leaves them out.
+     */
+    #[Locked]
+    public bool $withChatTools = true;
+
+    public function mount(string $chatId, string $tab = self::TAB_SEARCH, bool $withChatTools = true): void
     {
         $this->chatId = $chatId;
+        $this->withChatTools = $withChatTools;
         $this->tab = in_array($tab, self::TABS, true) ? $tab : self::TAB_SEARCH;
         $this->authorize('view', $this->chat->account);
     }

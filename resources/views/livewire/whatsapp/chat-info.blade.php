@@ -44,36 +44,38 @@
                     <x-icon name="chevron-right" class="size-4 text-secondary-label" aria-hidden="true" />
                 </button>
             </li>
-            <li>
-                <button type="button" class="{{ $infoRow }}" x-on:click="$dispatch('whatsapp-chat-tool', { tool: 'nickname' })" data-chat-edit-nickname>
-                    <x-icon name="identification" class="size-5 text-secondary-label" aria-hidden="true" />
-                    <span class="flex-1">{{ __('Nickname') }}</span>
-                    <span class="max-w-40 truncate text-secondary-label">{{ $infoChat->nickname ?? __('None') }}</span>
-                    <x-icon name="chevron-right" class="size-4 text-secondary-label" aria-hidden="true" />
-                </button>
-            </li>
-            <li>
-                <button type="button" class="{{ $infoRow }}" x-on:click="$dispatch('whatsapp-chat-tool', { tool: 'tags' })" data-chat-edit-tags>
-                    <x-icon name="tag" class="size-5 text-secondary-label" aria-hidden="true" />
-                    <span class="flex-1">{{ __('Tags') }}</span>
-                    <span class="flex max-w-40 items-center gap-1 truncate text-secondary-label">
-                        @forelse ($infoChat->tags as $tag)
-                            <span class="size-2.5 shrink-0 rounded-full" style="background-color: {{ $tag->hex() }}" aria-label="{{ $tag->name }}"></span>
-                        @empty
-                            {{ __('None') }}
-                        @endforelse
-                    </span>
-                    <x-icon name="chevron-right" class="size-4 text-secondary-label" aria-hidden="true" />
-                </button>
-            </li>
-            <li>
-                <button type="button" class="{{ $infoRow }}" x-on:click="$dispatch('whatsapp-chat-tool', { tool: 'priority' })" data-chat-edit-priority>
-                    <x-icon name="flag" class="size-5 text-secondary-label" aria-hidden="true" />
-                    <span class="flex-1">{{ __('Priority') }}</span>
-                    <span class="text-secondary-label">{{ $infoChat->priority ?? __('None') }}</span>
-                    <x-icon name="chevron-right" class="size-4 text-secondary-label" aria-hidden="true" />
-                </button>
-            </li>
+            @if ($withChatTools)
+                <li>
+                    <button type="button" class="{{ $infoRow }}" x-on:click="$dispatch('whatsapp-chat-tool', { tool: 'nickname' })" data-chat-edit-nickname>
+                        <x-icon name="identification" class="size-5 text-secondary-label" aria-hidden="true" />
+                        <span class="flex-1">{{ __('Nickname') }}</span>
+                        <span class="max-w-40 truncate text-secondary-label">{{ $infoChat->nickname ?? __('None') }}</span>
+                        <x-icon name="chevron-right" class="size-4 text-secondary-label" aria-hidden="true" />
+                    </button>
+                </li>
+                <li>
+                    <button type="button" class="{{ $infoRow }}" x-on:click="$dispatch('whatsapp-chat-tool', { tool: 'tags' })" data-chat-edit-tags>
+                        <x-icon name="tag" class="size-5 text-secondary-label" aria-hidden="true" />
+                        <span class="flex-1">{{ __('Tags') }}</span>
+                        <span class="flex max-w-40 items-center gap-1 truncate text-secondary-label">
+                            @forelse ($infoChat->tags as $tag)
+                                <span class="size-2.5 shrink-0 rounded-full" style="background-color: {{ $tag->hex() }}" aria-label="{{ $tag->name }}"></span>
+                            @empty
+                                {{ __('None') }}
+                            @endforelse
+                        </span>
+                        <x-icon name="chevron-right" class="size-4 text-secondary-label" aria-hidden="true" />
+                    </button>
+                </li>
+                <li>
+                    <button type="button" class="{{ $infoRow }}" x-on:click="$dispatch('whatsapp-chat-tool', { tool: 'priority' })" data-chat-edit-priority>
+                        <x-icon name="flag" class="size-5 text-secondary-label" aria-hidden="true" />
+                        <span class="flex-1">{{ __('Priority') }}</span>
+                        <span class="text-secondary-label">{{ $infoChat->priority ?? __('None') }}</span>
+                        <x-icon name="chevron-right" class="size-4 text-secondary-label" aria-hidden="true" />
+                    </button>
+                </li>
+            @endif
         </ul>
 
         <livewire:whatsapp.chat-details :chat-id="$chatId" :key="'chat-details-'.$chatId" />

@@ -518,7 +518,7 @@ final class WhatsappChatProvider implements ChatProviderDriver
     {
         $kind = $row->mediaKind();
 
-        if ($kind === null || $row->isRevoked()) {
+        if ($kind === null) {
             return null;
         }
 

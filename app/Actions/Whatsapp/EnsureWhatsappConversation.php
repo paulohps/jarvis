@@ -79,7 +79,7 @@ final readonly class EnsureWhatsappConversation
         $summary = $message->summary();
 
         return [
-            'text' => $message->isRevoked() ? __('Message deleted') : ($summary['text'] ?? $summary['label']),
+            'text' => ($message->isRevoked() ? '🚫 ' : '').($summary['text'] ?? $summary['label']),
             'from_me' => $message->from_me,
             'sender' => $message->from_me ? null : ($target->isGroup() ? $message->senderLabel() : null),
             'kind' => $message->mediaKind() ?? 'text',

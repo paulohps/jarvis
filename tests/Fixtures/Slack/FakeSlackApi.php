@@ -44,6 +44,28 @@ final class FakeSlackApi
      */
     public static function install(array $overrides = []): void
     {
+        Http::swap(new Factory(app('events')));
+        Http::preventStrayRequests();
+        Http::fake(self::fakes($overrides));
+    }
+
+    /**
+     * Adds Slack's stubs to the fakes already installed (another provider's,
+     * e.g. after `FakeEvolutionApi::install()`), instead of starting over.
+     *
+     * @param  array<string, PromiseInterface|Closure|array<mixed>>  $overrides
+     */
+    public static function alongside(array $overrides = []): void
+    {
+        Http::fake(self::fakes($overrides));
+    }
+
+    /**
+     * @param  array<string, PromiseInterface|Closure|array<mixed>>  $overrides
+     * @return array<string, PromiseInterface|Closure>
+     */
+    private static function fakes(array $overrides): array
+    {
         $responses = [...self::defaults(), ...$overrides];
         $fakes = [];
 
@@ -57,9 +79,7 @@ final class FakeSlackApi
             $fakes[$url] = is_array($response) ? Http::response($response) : $response;
         }
 
-        Http::swap(new Factory(app('events')));
-        Http::preventStrayRequests();
-        Http::fake($fakes);
+        return $fakes;
     }
 
     /**
@@ -104,6 +124,7 @@ final class FakeSlackApi
     /**
      * A message object as the history and the events carry it.
      *
+     * @param  array<string, mixed>  $extra
      * @return array<string, mixed>
      */
     public static function message(string $ts, string $user, string $text, array $extra = []): array

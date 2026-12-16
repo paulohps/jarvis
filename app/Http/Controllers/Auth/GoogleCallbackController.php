@@ -14,8 +14,11 @@ use Throwable;
 
 /**
  * Where Google sends the visitor back (US-1.3): signs in the account
- * `AuthenticateWithGoogle` finds, or goes back to the sign-in screen — or to
- * the invitation page the visitor came from — with the reason it was refused.
+ * `AuthenticateWithGoogle` finds, remembered on this browser as "Remember
+ * me" does (Google offers no such box, and the session alone ends after
+ * `SESSION_LIFETIME` idle minutes), or goes back to the sign-in screen — or
+ * to the invitation page the visitor came from — with the reason it was
+ * refused.
  */
 class GoogleCallbackController extends Controller
 {
@@ -36,7 +39,7 @@ class GoogleCallbackController extends Controller
             return $this->refuse($refusal->getMessage(), $invitationToken);
         }
 
-        Auth::guard('web')->login($user);
+        Auth::guard('web')->login($user, remember: true);
         $request->session()->regenerate();
 
         return redirect()->intended(route('dashboard'));
