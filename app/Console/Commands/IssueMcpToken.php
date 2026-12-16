@@ -2,27 +2,30 @@
 
 namespace App\Console\Commands;
 
-use App\Actions\Auth\IssueDeviceToken;
+use App\Actions\Mcp\CreateMcpAccess;
+use App\Actions\Mcp\RevokeMcpAccess;
+use App\Models\McpAccess;
 use App\Models\User;
+use App\Services\Chats\ChatProviderRegistry;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Gives an AI agent access to Jarvis's MCP server (`routes/ai.php`) as a
- * user: a Sanctum token named `mcp:<name>`, printed once, to send as
- * `Authorization: Bearer <token>` to `/mcp`. With `--revoke`, deletes the
- * user's MCP tokens of that name instead. Deactivating the user deletes
- * them too, like every token of theirs.
+ * user, from the terminal: an access (McpAccess) to every channel switched
+ * on for the user and every conversation, whose token is printed once.
+ * Narrower accesses are made under Profile → AI agents. With `--revoke`,
+ * deletes the user's access of that name instead.
  */
-#[Signature('jarvis:mcp-token {email : The e-mail of the user the agent acts as} {--name=agent : What the token is for, e.g. "flight-alerts"} {--revoke : Delete the user\'s MCP tokens of that name instead}')]
-#[Description('Issue (or revoke) a token for an AI agent to use Jarvis\'s MCP server as a user')]
+#[Signature('jarvis:mcp-token {email : The e-mail of the user the agent acts as} {--name=agent : What the access is for, e.g. "flight-alerts"} {--revoke : Delete the user\'s access of that name instead}')]
+#[Description('Give (or take back) an AI agent access to Jarvis\'s MCP server as a user, to every channel and conversation')]
 class IssueMcpToken extends Command
 {
-    public const string TOKEN_PREFIX = 'mcp:';
-
-    public function handle(IssueDeviceToken $issueToken): int
+    public function handle(CreateMcpAccess $createAccess, RevokeMcpAccess $revokeAccess, ChatProviderRegistry $registry): int
     {
         $email = Str::lower(mb_trim((string) $this->argument('email')));
         $user = User::query()->whereRaw('lower(email) = ?', [$email])->first();
@@ -33,19 +36,34 @@ class IssueMcpToken extends Command
             return self::FAILURE;
         }
 
-        $tokenName = self::TOKEN_PREFIX.Str::limit(mb_trim((string) $this->option('name')), 200, '');
+        $name = mb_trim((string) $this->option('name'));
 
         if ($this->option('revoke')) {
-            $revoked = $user->tokens()->where('name', $tokenName)->delete();
-            $this->info("{$revoked} token(s) named {$tokenName} revoked.");
+            $accesses = $user->mcpAccesses()->whereRaw('lower(name) = ?', [mb_strtolower($name)])->get();
+            $accesses->each(fn (McpAccess $access) => $revokeAccess($user, $access));
+            $this->info("{$accesses->count()} access(es) named {$name} revoked.");
 
             return self::SUCCESS;
         }
 
-        $token = $issueToken($user, $tokenName);
+        try {
+            $issued = $createAccess($user, [
+                'name' => $name,
+                'providers' => $registry->providersFor($user)->pluck('slug')->all(),
+                'all_conversations' => true,
+            ]);
+        } catch (AuthorizationException) {
+            $this->error('The user does not have the chats module.');
 
-        $this->info("Token {$tokenName} for {$user->email}. It is shown only once:");
-        $this->line($token->plainTextToken);
+            return self::FAILURE;
+        } catch (ValidationException $exception) {
+            $this->error(implode(' ', $exception->validator->errors()->all()));
+
+            return self::FAILURE;
+        }
+
+        $this->info("Access {$issued->access->name} for {$user->email}, to every channel and conversation. Its token is shown only once:");
+        $this->line($issued->plainTextToken);
         $this->newLine();
         $this->line('MCP server: '.url('/mcp').' (header Authorization: Bearer <token>)');
 

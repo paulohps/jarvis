@@ -2,8 +2,8 @@
 
 namespace App\Mcp\Tools\Chats;
 
-use App\Actions\Chats\FindsChatConversations;
 use App\Actions\Chats\SendChatMessage;
+use App\Models\McpAccess;
 use App\Models\Module;
 use App\Models\User;
 use App\Services\Chats\ChatProviderException;
@@ -16,6 +16,7 @@ use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Attributes\Description;
+use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Tool;
 use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
@@ -23,21 +24,21 @@ use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
 use Throwable;
 
 /**
- * Sends one text, as the user, to each of up to MAX_CONVERSATIONS of their
- * conversations, through `SendChatMessage` (so the channel must be on for
+ * Sends one text, as the user, to each of up to MAX_CONVERSATIONS of the
+ * conversations the agent's access reaches (McpAccess), through
+ * `SendChatMessage` (so the channel must be on for
  * the user and able to send there). One that fails does not stop the
  * others, nor does an unexpected error (reported), so the answer always
  * lists what was sent and what failed, with why, and a retry need not
  * send anything twice. It is an error only when nothing went.
  */
+#[Name('send-message')]
 #[Description('Send a text message, as the user, to one or more of their chat conversations (WhatsApp, Slack). Get the ids from list-conversations. The same text goes to each conversation; links are sent as written. Returns which were sent and which failed, with the reason.')]
 #[IsDestructive(false)]
 #[IsIdempotent(false)]
 #[IsOpenWorld]
 class SendMessageTool extends Tool
 {
-    use FindsChatConversations;
-
     public const int MAX_CONVERSATIONS = 10;
 
     public function __construct(private readonly SendChatMessage $sendMessage) {}
@@ -64,16 +65,22 @@ class SendMessageTool extends Tool
 
         /** @var User $user */
         $user = $request->user();
+        $access = McpAccess::ofUser($user);
+
+        if ($access === null) {
+            return Response::error('This access may not use the chats.');
+        }
+
         $sent = [];
         $failed = [];
 
         foreach ($validated['conversation_ids'] as $conversationId) {
             try {
-                $conversation = $this->conversationOf($user, $conversationId);
+                $conversation = $access->conversationsQuery()->byFriendlyId($conversationId)->with(['provider', 'conversable'])->firstOrFail();
                 $message = ($this->sendMessage)($user, $conversation, $validated['text']);
                 $sent[] = ['conversation_id' => $conversationId, 'name' => $conversation->displayName(), 'message_id' => $message->id];
             } catch (ModelNotFoundException) {
-                $failed[] = ['conversation_id' => $conversationId, 'error' => 'No conversation of the user has this id.'];
+                $failed[] = ['conversation_id' => $conversationId, 'error' => 'No conversation this access reaches has this id.'];
             } catch (AuthorizationException) {
                 $failed[] = ['conversation_id' => $conversationId, 'error' => 'The user may not send on this channel.'];
             } catch (ValidationException $exception) {

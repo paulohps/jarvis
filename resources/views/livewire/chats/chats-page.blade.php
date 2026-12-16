@@ -247,6 +247,9 @@
                                     <x-icon name="bell-alert" class="size-5 text-secondary-label" aria-hidden="true" />{{ __('New reminder') }}
                                 </button>
                             @endif
+                            <button type="button" role="menuitem" class="{{ $menuItem }}" wire:click="openAgentPrompt" data-chat-agent-prompt-open>
+                                <x-icon name="cpu-chip" class="size-5 text-secondary-label" aria-hidden="true" />{{ __('Instructions for AI agents') }}
+                            </button>
                             <button type="button" role="menuitem" class="{{ $menuItem }}" wire:click="markUnread('{{ $conversation->friendly_id }}', true)" data-chat-mark-unread>
                                 <x-icon name="envelope" class="size-5 text-secondary-label" aria-hidden="true" />{{ __('Mark as unread') }}
                             </button>
@@ -537,6 +540,39 @@
                 <x-button type="submit" :text="__('Save')" icon="check" loading="saveNickname" />
             </div>
         </form>
+    </x-modal>
+
+    <x-modal wire="showAgentPrompt" size="2xl" :title="__('Instructions for AI agents')">
+        @if ($conversation !== null && $this->agentPrompt !== null)
+            <div class="flex flex-col gap-4 text-sm" data-chat-agent-prompt>
+                <p class="text-pretty text-secondary-label">{{ __('Paste this into the prompt of an AI agent connected to the Jarvis MCP server (a scheduled task, Claude, Cursor…) so it can message :name.', ['name' => $conversation->displayName()]) }}</p>
+
+                <div class="relative" x-data="{ copied: false }">
+                    <pre class="max-h-80 overflow-auto rounded-control bg-fill p-3 pr-12 font-mono text-xs leading-relaxed whitespace-pre-wrap text-label" data-chat-agent-prompt-text>{{ $this->agentPrompt }}</pre>
+                    <button type="button" class="absolute top-2 right-2 grid size-8 place-items-center rounded-full bg-secondary-grouped-background text-secondary-label shadow-soft hover:text-label focus:outline-none focus-visible:ring-2 focus-visible:ring-tint"
+                            x-on:click="navigator.clipboard.writeText(@js($this->agentPrompt)); copied = true; setTimeout(() => copied = false, 1500)"
+                            aria-label="{{ __('Copy') }}" data-chat-agent-prompt-copy>
+                        <x-icon name="clipboard-document" class="size-4" x-show="! copied" aria-hidden="true" />
+                        <x-icon name="check" class="size-4 text-success" x-show="copied" x-cloak aria-hidden="true" />
+                    </button>
+                </div>
+
+                @if ($this->agentAccesses->isEmpty())
+                    <p class="rounded-control bg-warning/10 p-3 text-pretty text-label" role="status" data-chat-agent-prompt-no-access>
+                        {{ __('No agent access reaches this conversation yet: the agent would be refused.') }}
+                    </p>
+                @else
+                    <p class="text-pretty text-secondary-label" data-chat-agent-prompt-accesses>
+                        {{ __('Accesses that reach it: :names.', ['names' => $this->agentAccesses->pluck('name')->join(', ')]) }}
+                    </p>
+                @endif
+
+                <div class="flex flex-wrap justify-end gap-2">
+                    <x-button :text="__('Manage accesses')" flat color="secondary" :href="route('profile', ['tab' => \App\Livewire\Profile\ProfilePage::TAB_AGENTS])" wire:navigate />
+                    <x-button :text="__('New access to this conversation')" icon="plus" :href="route('profile', ['tab' => \App\Livewire\Profile\ProfilePage::TAB_AGENTS, 'conversation' => $conversation->friendly_id])" data-chat-agent-prompt-new-access />
+                </div>
+            </div>
+        @endif
     </x-modal>
 
     <x-modal wire="showPriority" :title="__('Priority')">

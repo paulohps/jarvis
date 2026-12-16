@@ -1,6 +1,7 @@
 <?php
 
 use App\Livewire\Chats\ChatsPage;
+use App\Livewire\Profile\AgentAccesses;
 use App\Livewire\Whatsapp\Chat;
 use App\Models\ChatProvider;
 use App\Models\Module;
@@ -95,4 +96,13 @@ test('no field of the whatsapp chat hides a property of its form, with the sched
         ->assertSeeHtml('data-chat-schedule-form');
 
     expect(fieldsHidingFormProperties($chat->html()))->toBe([]);
+});
+
+test('no field of the agent access form hides a property of its form', function () {
+    $panel = Livewire::actingAs($this->owner)
+        ->test(AgentAccesses::class)
+        ->call('create')
+        ->assertSeeHtml('data-mcp-access-form');
+
+    expect(fieldsHidingFormProperties($panel->html()))->toBe([]);
 });

@@ -54,6 +54,7 @@ use Laravel\Sanctum\HasApiTokens;
  * @property-read Locale $locale
  * @property-read WhatsappAccount|null $whatsappNotificationAccount
  * @property-read Collection<int, WorkspaceMembership> $memberships
+ * @property-read Collection<int, McpAccess> $mcpAccesses
  */
 #[Fillable(['name', 'email', 'password', 'avatar_path', 'locale_id', 'timezone', 'whatsapp_notification_account_id', 'whatsapp_notification_phone'])]
 #[Hidden(['password', 'remember_token'])]
@@ -296,6 +297,16 @@ class User extends Authenticatable implements HasLocalePreference
     public function socialAccounts(): HasMany
     {
         return $this->hasMany(SocialAccount::class);
+    }
+
+    /**
+     * The accesses the user gave AI agents to the MCP server.
+     *
+     * @return HasMany<McpAccess, $this>
+     */
+    public function mcpAccesses(): HasMany
+    {
+        return $this->hasMany(McpAccess::class);
     }
 
     /**

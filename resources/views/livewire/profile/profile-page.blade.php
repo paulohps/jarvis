@@ -1,6 +1,6 @@
 {{--
     The user's profile in tabs (Profile, Preferences, Notifications, Devices,
-    Security), each an iOS inset grouped list. The tab switches through
+    AI agents, Security), each an iOS inset grouped list. The tab switches through
     Livewire and is kept in the URL; successes come as toasts.
 --}}
 <div class="mx-auto flex w-full max-w-3xl flex-col gap-6">
@@ -192,6 +192,10 @@
 
             @case(\App\Livewire\Profile\ProfilePage::TAB_DEVICES)
                 @include('livewire.profile.partials.devices')
+                @break
+
+            @case(\App\Livewire\Profile\ProfilePage::TAB_AGENTS)
+                <livewire:profile.agent-accesses :conversation="request()->string('conversation')->toString() ?: null" key="agent-accesses" />
                 @break
 
             @case(\App\Livewire\Profile\ProfilePage::TAB_SECURITY)

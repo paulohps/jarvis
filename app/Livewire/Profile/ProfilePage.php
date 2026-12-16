@@ -41,7 +41,9 @@ use TallStackUi\Traits\Interactions;
  * The user's own profile (US-3.1, US-3.2), copied from my-finance, in tabs
  * switched by Livewire without reloading the page (the tab is kept in the
  * URL): Profile (name, avatar and workspaces), Preferences (language and timezone),
- * Notifications, Devices and Security (password and connected accounts).
+ * Notifications, Devices, AI agents (the accesses given to agents through
+ * the MCP server, AgentAccesses) and Security (password and connected
+ * accounts).
  *
  * Every change goes through its Action and is confirmed with a toast; the
  * errors of the previous attempt are cleared first, since an Action's
@@ -76,10 +78,13 @@ class ProfilePage extends Component
 
     public const string TAB_SECURITY = 'security';
 
+    /** The accesses given to AI agents through the MCP server (AgentAccesses). */
+    public const string TAB_AGENTS = 'agents';
+
     /**
      * @var list<string>
      */
-    public const array TABS = [self::TAB_PROFILE, self::TAB_PREFERENCES, self::TAB_NOTIFICATIONS, self::TAB_DEVICES, self::TAB_SECURITY];
+    public const array TABS = [self::TAB_PROFILE, self::TAB_PREFERENCES, self::TAB_NOTIFICATIONS, self::TAB_DEVICES, self::TAB_AGENTS, self::TAB_SECURITY];
 
     #[Url]
     public string $tab = self::TAB_PROFILE;
@@ -180,6 +185,7 @@ class ProfilePage extends Component
             self::TAB_PREFERENCES => __('Preferences'),
             self::TAB_NOTIFICATIONS => __('Notifications'),
             self::TAB_DEVICES => __('Devices'),
+            self::TAB_AGENTS => __('AI agents'),
             self::TAB_SECURITY => __('Security'),
         ];
     }
