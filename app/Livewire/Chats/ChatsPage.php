@@ -29,6 +29,7 @@ use App\Actions\Chats\UnlinkChatContact;
 use App\Events\NotificationCreated;
 use App\Exceptions\AiAnswerCutShort;
 use App\Exceptions\AiProviderNotConfigured;
+use App\Livewire\Chats\Concerns\HandlesWhatsappConversations;
 use App\Livewire\Forms\RecurrencePicker;
 use App\Livewire\Whatsapp\ChatInfo;
 use App\Models\ChatConversation;
@@ -87,11 +88,17 @@ use Throwable;
  *   person's conversations across channels, reminders (with the
  *   `reminders` module), scheduled messages and a message drafted by the
  *   AI in the user's style.
- * - A WhatsApp conversation also opens the WhatsApp screen's side panel
- *   (ChatInfo): the contact's or group's details and settings, search in
- *   it, its starred messages and its media; a message picked there is
- *   loaded and scrolled to. What only the WhatsApp screen has is a link
- *   away (`whatsappScreenUrl()`).
+ * - A message can answer another quoting it, where the channel quotes.
+ * - A WhatsApp conversation has what only WhatsApp has (the
+ *   HandlesWhatsappConversations concern): its side panel (ChatInfo: the
+ *   contact's or group's details and settings, search, starred messages,
+ *   media; a message picked there is loaded and scrolled to), the quoted
+ *   message, forwarded mark, location, contacts, polls, ticks and star of
+ *   each message, starring, the info of a message, forwarding, a new chat
+ *   or group, sending a location, contacts or a sticker (ChatContent),
+ *   the privacy and notifications of the number and of the chat, and
+ *   "typing…". The conversation menu puts what works on every channel
+ *   first, then a section per channel.
  * - `ChatConversationUpdated` on the user's private channel reloads the
  *   list and the open conversation.
  *
@@ -106,13 +113,15 @@ use Throwable;
  * @property-read Collection<int, ChatScheduledMessage> $scheduled
  * @property-read Collection<int, ChatConversation> $linkCandidates
  * @property-read WhatsappTarget|null $whatsappChat
+ * @property-read ChatMessageData|null $replyTo
+ * @property-read Collection<int, ChatConversation> $contactConversations
  * @property-read string|null $agentPrompt
  * @property-read Collection<int, McpAccess> $agentAccesses
  */
 #[Layout('layouts::chat')]
 class ChatsPage extends Component
 {
-    use FindsChatConversations, WithFileUploads;
+    use FindsChatConversations, HandlesWhatsappConversations, WithFileUploads;
 
     public const int MESSAGES_PER_PAGE = 50;
 
@@ -168,6 +177,13 @@ class ChatsPage extends Component
     public ?string $notice = null;
 
     public ?string $error = null;
+
+    /**
+     * The message of the open conversation the next one answers, quoted
+     * (where the channel quotes, ChatCapabilities::$quotes).
+     */
+    #[Locked]
+    public ?string $replyToId = null;
 
     public bool $showNickname = false;
 
@@ -270,6 +286,7 @@ class ChatsPage extends Component
 
         if ($this->conversation !== null) {
             $this->markRead($this->conversation);
+            $this->watchWhatsappPresence();
         }
     }
 
@@ -441,6 +458,32 @@ class ChatsPage extends Component
     }
 
     /**
+     * The same person's other conversations (the contact the open one is
+     * linked to), on the channels the user may use, for the menu to switch
+     * to them.
+     *
+     * @return Collection<int, ChatConversation>
+     */
+    #[Computed]
+    public function contactConversations(): Collection
+    {
+        $conversation = $this->conversation;
+
+        if ($conversation === null || $conversation->chat_contact_id === null) {
+            return new Collection;
+        }
+
+        return ChatConversation::query()
+            ->ofUser($this->user())
+            ->where('chat_contact_id', $conversation->chat_contact_id)
+            ->whereKeyNot($conversation->id)
+            ->whereIn('chat_provider_id', $this->providers->modelKeys())
+            ->with('provider')
+            ->recentFirst()
+            ->get();
+    }
+
+    /**
      * The other conversations the open one may be linked to, by the search.
      *
      * @return Collection<int, ChatConversation>
@@ -489,14 +532,32 @@ class ChatsPage extends Component
     }
 
     /**
-     * The open conversation on the WhatsApp screen, for what only it has
-     * (replying to a message, forwarding, starring, message info…).
+     * The message the next one answers, while it is shown.
      */
-    public function whatsappScreenUrl(): ?string
+    #[Computed]
+    public function replyTo(): ?ChatMessageData
     {
-        $chat = $this->whatsappChat;
+        return $this->replyToId === null ? null : $this->messages->firstWhere('id', $this->replyToId);
+    }
 
-        return $chat === null ? null : route('whatsapp.chat', ['account' => $chat->account->friendly_id, 'chat' => $chat->friendly_id]);
+    /**
+     * Answers a message of the open conversation with the next one sent,
+     * quoted.
+     */
+    public function reply(string $messageId): void
+    {
+        if ($this->capabilities?->quotes !== true || $this->messages->firstWhere('id', $messageId) === null) {
+            return;
+        }
+
+        $this->replyToId = $messageId;
+        unset($this->replyTo);
+        $this->dispatch('chat-reply');
+    }
+
+    public function cancelReply(): void
+    {
+        $this->reset('replyToId');
     }
 
     /**
@@ -542,16 +603,17 @@ class ChatsPage extends Component
         $this->conversationId = $conversationId;
         $this->threadId = '';
         $this->messageLimit = self::MESSAGES_PER_PAGE;
-        $this->reset('text', 'attachments', 'threadText', 'notice', 'error', 'selected', 'draft', 'showInfo', 'showAgentPrompt');
+        $this->reset('text', 'attachments', 'threadText', 'notice', 'error', 'selected', 'draft', 'showInfo', 'showAgentPrompt', 'replyToId', 'draftMessageId');
         $this->resetRecurrence($this->scheduleRecurrence);
         $this->resetRecurrence($this->pollRecurrence);
-        unset($this->conversation, $this->capabilities, $this->messages, $this->thread, $this->whatsappChat, $this->agentPrompt, $this->agentAccesses);
+        unset($this->conversation, $this->capabilities, $this->messages, $this->thread, $this->whatsappChat, $this->agentPrompt, $this->agentAccesses, $this->whatsappMessages, $this->replyTo, $this->contactConversations, $this->draftedMessages);
 
         if ($this->conversation !== null && $this->conversation->isUnread()) {
             $this->markRead($this->conversation);
             $this->refreshList();
         }
 
+        $this->watchWhatsappPresence();
         $this->dispatch('chat-opened');
     }
 
@@ -559,8 +621,8 @@ class ChatsPage extends Component
     {
         $this->conversationId = null;
         $this->threadId = '';
-        $this->reset('text', 'attachments', 'threadText', 'notice', 'error', 'selected', 'showInfo');
-        unset($this->conversation, $this->capabilities, $this->messages, $this->thread, $this->whatsappChat, $this->agentPrompt, $this->agentAccesses);
+        $this->reset('text', 'attachments', 'threadText', 'notice', 'error', 'selected', 'showInfo', 'showAgentPrompt', 'replyToId', 'draftMessageId');
+        unset($this->conversation, $this->capabilities, $this->messages, $this->thread, $this->whatsappChat, $this->agentPrompt, $this->agentAccesses, $this->whatsappMessages, $this->replyTo, $this->contactConversations, $this->draftedMessages);
     }
 
     public function filterByTag(string $tagId): void
@@ -628,10 +690,11 @@ class ChatsPage extends Component
             $file->getMimeType(),
         ), $this->attachments);
 
-        $sent = $this->guard(fn () => $sendMessage($this->user(), $conversation, $this->text, $files));
+        $sent = $this->guard(fn () => $sendMessage($this->user(), $conversation, $this->text, $files, replyToId: $this->replyToId));
 
         if ($sent !== null) {
-            $this->reset('text', 'attachments', 'draft');
+            $this->linkWhatsappDraft($sent);
+            $this->reset('text', 'attachments', 'draft', 'replyToId');
             unset($this->messages, $this->conversation);
             $this->refreshList();
             $this->dispatch('chat-sent');
@@ -937,7 +1000,18 @@ class ChatsPage extends Component
         $this->resetValidation();
 
         $tag = $this->editingTagId === null ? null : $this->tags->firstWhere('friendly_id', $this->editingTagId);
-        $saved = $saveTag($this->user(), $tag, $this->tagName, $this->tagColor);
+
+        try {
+            $saved = $saveTag($this->user(), $tag, $this->tagName, $this->tagColor);
+        } catch (ValidationException $exception) {
+            // The fields are tagName and tagColor: the Action's keys would show nowhere.
+            $errors = $exception->errors();
+
+            throw ValidationException::withMessages(array_filter([
+                'tagName' => $errors['name'] ?? [],
+                'tagColor' => $errors['color'] ?? [],
+            ]));
+        }
 
         if ($tag === null && ! in_array($saved->friendly_id, $this->conversationTags, true)) {
             $this->conversationTags[] = $saved->friendly_id;

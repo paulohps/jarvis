@@ -136,7 +136,7 @@ test('the latest messages are the unread WhatsApp chats of the user numbers, new
         ->assertSee('Are you coming?')
         ->assertSeeHtml('data-dashboard-message-unread="2"')
         ->assertSeeHtml('data-dashboard-ai-urgency="urgent"')
-        ->assertSeeHtml(e(route('whatsapp.chat', ['account' => $personal->friendly_id, 'chat' => $older->friendly_id])))
+        ->assertSeeHtml(e(route('chats.chat', ['conversation' => $older->conversation->friendly_id])))
         ->assertDontSeeHtml("data-dashboard-message=\"{$read->friendly_id}\"")
         ->assertDontSeeHtml("data-dashboard-message=\"{$archived->friendly_id}\"")
         ->assertDontSeeHtml("data-dashboard-message=\"{$someoneElses->friendly_id}\"")

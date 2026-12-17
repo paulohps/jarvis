@@ -18,6 +18,7 @@ use App\Http\Controllers\Pwa\ServiceWorkerController;
 use App\Http\Controllers\Pwa\WebManifestController;
 use App\Http\Controllers\SwitchLocaleController;
 use App\Http\Controllers\Whatsapp\WhatsappChatMediaController;
+use App\Http\Controllers\Whatsapp\WhatsappChatRedirectController;
 use App\Livewire\Admin\AdminHome;
 use App\Livewire\Admin\Ai\AiProviderList;
 use App\Livewire\Admin\Ai\AiUsageReport;
@@ -49,7 +50,6 @@ use App\Livewire\Profile\ProfilePage;
 use App\Livewire\Shopping\ShoppingListIndex;
 use App\Livewire\Shopping\ShoppingListShow;
 use App\Livewire\Whatsapp\AccountList;
-use App\Livewire\Whatsapp\Chat;
 use App\Livewire\Whatsapp\ConnectAccount;
 use App\Livewire\Whatsapp\DeliveryHistory;
 use App\Livewire\Whatsapp\MessageForm;
@@ -127,7 +127,7 @@ Route::middleware('auth')->group(function (): void {
         Route::livewire('/messages/create', MessageForm::class)->name('messages.create');
         Route::livewire('/messages/{message}', MessageForm::class)->name('messages.edit');
         Route::livewire('/history', DeliveryHistory::class)->name('history.index');
-        Route::livewire('/chat', Chat::class)->name('chat');
+        Route::get('/chat', WhatsappChatRedirectController::class)->name('chat');
         Route::get('/chat/media/{message}', WhatsappChatMediaController::class)->name('chat.media');
     });
 

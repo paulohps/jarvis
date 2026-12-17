@@ -1,7 +1,8 @@
 <?php
 
 use App\Actions\Whatsapp\SetWhatsappChatTags;
-use App\Livewire\Whatsapp\Chat;
+use App\Livewire\Chats\ChatsPage;
+use App\Models\ChatTag;
 use App\Models\Module;
 use App\Models\User;
 use App\Models\WhatsappAccount;
@@ -16,15 +17,17 @@ beforeEach(function () {
     $this->seed(LookupSeeder::class);
     FakeEvolutionApi::install();
 
-    $this->owner = User::factory()->withModules([Module::WHATSAPP])->create(['timezone' => 'UTC']);
+    $this->owner = User::factory()->withModules([Module::CHATS, Module::WHATSAPP])->create(['timezone' => 'UTC']);
     $this->account = WhatsappAccount::factory()->open()->for($this->owner)->create();
     $this->ana = WhatsappTarget::factory()->contact()->create(['whatsapp_account_id' => $this->account->id, 'name' => 'Ana', 'last_message_at' => now()]);
     $this->bruno = WhatsappTarget::factory()->contact()->create(['whatsapp_account_id' => $this->account->id, 'name' => 'Bruno', 'last_message_at' => now()->subMinute()]);
+    $this->anaEntry = $this->ana->conversation;
+    $this->brunoEntry = $this->bruno->conversation;
 });
 
-test('the user creates tags, puts them on chats and filters the list by them', function () {
+test('the user creates tags, puts them on whatsapp conversations and filters the list by them', function () {
     $screen = Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->ana->friendly_id])
+        ->test(ChatsPage::class, ['conversationId' => $this->anaEntry->friendly_id])
         ->call('editTags')
         ->assertSet('showTags', true)
         ->set('tagName', '  Clientes ')
@@ -39,38 +42,37 @@ test('the user creates tags, puts them on chats and filters the list by them', f
         ->call('saveTag')
         ->assertHasErrors('tagColor');
 
-    $clients = WhatsappTag::query()->where('name', 'Clientes')->sole();
+    $clients = ChatTag::query()->where('name', 'Clientes')->sole();
     expect($clients->only('user_id', 'color'))->toBe(['user_id' => $this->owner->id, 'color' => 'orange']);
 
-    // A new tag comes picked for the chat being tagged.
-    $screen->assertSet('chatTags', [$clients->friendly_id])
-        ->call('saveChatTags')
+    // A new tag comes picked for the conversation being tagged.
+    $screen->assertSet('conversationTags', [$clients->friendly_id])
+        ->call('saveConversationTags')
         ->assertSet('showTags', false)
         ->assertSeeHtml('data-chat-tag="'.$clients->friendly_id.'"')
         ->assertSeeInIsland('data-chat-item-tag="'.$clients->friendly_id.'"')
-        ->assertSeeInIsland('data-chat-item="'.$this->bruno->friendly_id.'"')
+        ->assertSeeInIsland('data-chat-item="'.$this->brunoEntry->friendly_id.'"')
         ->call('filterByTag', $clients->friendly_id)
-        ->assertSeeInIsland('data-chat-item="'.$this->ana->friendly_id.'"')
-        ->assertDontSeeInIsland('data-chat-item="'.$this->bruno->friendly_id.'"')
+        ->assertSeeInIsland('data-chat-item="'.$this->anaEntry->friendly_id.'"')
+        ->assertDontSeeInIsland('data-chat-item="'.$this->brunoEntry->friendly_id.'"')
         ->call('filterByTag', $clients->friendly_id)
-        ->assertSeeInIsland('data-chat-item="'.$this->bruno->friendly_id.'"');
+        ->assertSeeInIsland('data-chat-item="'.$this->brunoEntry->friendly_id.'"');
 
-    expect($this->ana->fresh()->tags->pluck('name')->all())->toBe(['Clientes']);
+    expect($this->anaEntry->fresh()->tags->pluck('name')->all())->toBe(['Clientes']);
 
-    // Edited, then deleted: it comes off every chat.
-    $screen->call('openSettings')
-        ->call('editTag', $clients->friendly_id)
+    // Edited, then deleted: it comes off every conversation.
+    $screen->call('editTag', $clients->friendly_id)
         ->set('tagName', 'Clientes VIP')
         ->call('saveTag')
         ->assertHasNoErrors()
         ->call('deleteTag', $clients->friendly_id);
 
-    expect(WhatsappTag::query()->count())->toBe(0)
-        ->and($this->ana->fresh()->tags)->toBeEmpty();
+    expect(ChatTag::query()->count())->toBe(0)
+        ->and($this->anaEntry->fresh()->tags)->toBeEmpty();
 });
 
 test('nobody else\'s tags go on a chat, and only the owner tags it', function () {
-    $stranger = User::factory()->withModules([Module::WHATSAPP])->create();
+    $stranger = User::factory()->withModules([Module::CHATS, Module::WHATSAPP])->create();
     $foreign = WhatsappTag::factory()->for($stranger)->create();
     $mine = WhatsappTag::factory()->for($this->owner)->create();
 
@@ -79,16 +81,18 @@ test('nobody else\'s tags go on a chat, and only the owner tags it', function ()
 
     expect(fn () => app(SetWhatsappChatTags::class)($stranger, $this->ana, [$foreign->friendly_id]))->toThrow(AuthorizationException::class);
 
+    $foreignTag = ChatTag::factory()->for($stranger)->create();
+
     Livewire::actingAs($this->owner)
-        ->test(Chat::class)
-        ->call('deleteTag', $foreign->friendly_id)
-        ->assertNotFound();
+        ->test(ChatsPage::class)
+        ->call('deleteTag', $foreignTag->friendly_id);
+
+    expect($foreignTag->fresh())->not->toBeNull();
 });
 
 test('no tag name field is rendered with the id "tagName", which hides the form\'s tagName from Livewire and breaks every action of the screen', function () {
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->ana->friendly_id])
+        ->test(ChatsPage::class, ['conversationId' => $this->anaEntry->friendly_id])
         ->assertDontSeeHtml('id="tagName"')
-        ->assertSeeHtml('id="chat-tag-name"')
-        ->assertSeeHtml('id="manage-tag-name"');
+        ->assertSeeHtml('id="inbox-tag-name"');
 });

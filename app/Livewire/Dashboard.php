@@ -121,7 +121,7 @@ class Dashboard extends Component
         $user = $this->user();
         $stats = [];
 
-        if ($user->hasModule(Module::WHATSAPP) || $user->hasModule(Module::CHATS)) {
+        if ($user->usesChats()) {
             $stats[] = [
                 'key' => 'unread-chats',
                 'label' => __('Unread chats'),
@@ -266,9 +266,6 @@ class Dashboard extends Component
     {
         $rows = [];
 
-        // A WhatsApp chat opens in the inbox when it is there too.
-        $inbox = $this->user()->hasModule(Module::CHATS) && $this->user()->hasChatProvider(ChatProvider::WHATSAPP);
-
         if ($this->user()->hasModule(Module::WHATSAPP)) {
             $targets = $this->unreadWhatsappQuery()
                 ->with(['lastChatMessage', 'account', 'conversation'])
@@ -294,14 +291,12 @@ class Dashboard extends Component
                     'at' => CarbonImmutable::instance($target->last_message_at),
                     'unread' => $target->unread_count,
                     'urgency' => $target->aiUrgencySlug(),
-                    'url' => $inbox && $target->conversation !== null
-                        ? route('chats.chat', ['conversation' => $target->conversation->friendly_id])
-                        : route('whatsapp.chat', ['account' => $target->account->friendly_id, 'chat' => $target->friendly_id]),
+                    'url' => route('chats.chat', array_filter(['conversation' => $target->conversation?->friendly_id])),
                 ];
             }
         }
 
-        if ($this->user()->hasModule(Module::CHATS)) {
+        if ($this->user()->usesChats()) {
             $conversations = $this->unreadChatsQuery()
                 ->with('provider')
                 ->orderByDesc('last_message_at')
@@ -344,7 +339,7 @@ class Dashboard extends Component
     #[Computed]
     public function unreadChatsCount(): int
     {
-        return $this->user()->hasModule(Module::CHATS) ? $this->unreadChatsQuery()->count() : 0;
+        return $this->user()->usesChats() ? $this->unreadChatsQuery()->count() : 0;
     }
 
     /**
@@ -405,12 +400,11 @@ class Dashboard extends Component
     }
 
     /**
-     * Where "Open chats" goes: the inbox of every channel with the chats
-     * module, else the WhatsApp screen.
+     * Where "Open chats" goes: the inbox of every channel.
      */
     public function chatsUrl(): string
     {
-        return $this->user()->hasModule(Module::CHATS) ? route('chats.chat') : route('whatsapp.chat');
+        return route('chats.chat');
     }
 
     public function render(): View

@@ -1,6 +1,6 @@
 <?php
 
-use App\Livewire\Whatsapp\Chat;
+use App\Livewire\Chats\ChatsPage;
 use App\Models\Module;
 use App\Models\User;
 use App\Models\WhatsappAccount;
@@ -25,7 +25,7 @@ beforeEach(function () {
     FakeEvolutionApi::install();
     config(['services.evolution.webhook_secret' => 'shared-secret']);
 
-    $this->owner = User::factory()->withModules([Module::WHATSAPP])->create(['timezone' => 'UTC']);
+    $this->owner = User::factory()->withModules([Module::CHATS, Module::WHATSAPP])->create(['timezone' => 'UTC']);
     $this->token = $this->owner->createToken('iPhone')->plainTextToken;
     $this->account = WhatsappAccount::factory()->open()->for($this->owner)->create(['instance_name' => 'jarvis']);
     $this->ana = WhatsappTarget::factory()->contact()->create(['whatsapp_account_id' => $this->account->id, 'name' => 'Ana', 'jid' => '5511911110000@s.whatsapp.net', 'last_message_at' => now()]);
@@ -80,10 +80,10 @@ test('the owner reacts from the app and the web, and the same emoji again remove
         && $request['reaction'] === '🙏');
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->ana->friendly_id])
-        ->assertSeeHtml('data-chat-reaction-mine')
-        ->call('react', $this->message->friendly_id, '🙏')
-        ->assertDontSeeHtml('data-chat-reactions="'.$this->message->friendly_id.'"');
+        ->test(ChatsPage::class, ['conversationId' => $this->ana->conversation->friendly_id])
+        ->assertSeeHtml('data-chat-reaction="🙏" data-mine="1"')
+        ->call('react', $this->message->friendly_id, '🙏', false)
+        ->assertDontSeeHtml('data-chat-reactions');
 
     expect($this->message->reactions()->count())->toBe(0);
     Http::assertSent(fn (Request $request): bool => str_ends_with($request->url(), '/message/sendReaction/jarvis') && $request['reaction'] === '');
@@ -121,7 +121,7 @@ test('messages are forwarded to other chats of the number, texts and files, in o
 
 test('the web forwards the selected messages to the chosen chats', function () {
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->ana->friendly_id])
+        ->test(ChatsPage::class, ['conversationId' => $this->ana->conversation->friendly_id])
         ->call('toggleSelected', $this->message->friendly_id)
         ->assertSeeHtml('data-chat-forward-selected')
         ->call('startForward')

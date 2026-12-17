@@ -114,11 +114,22 @@ class User extends Authenticatable implements HasLocalePreference
     }
 
     /**
+     * Whether the user gets the chat screen (the `chats` module's screens,
+     * Actions and API): with the `chats` module, or with the `whatsapp`
+     * module, whose conversations live there too (hasChatProvider()).
+     */
+    public function usesChats(): bool
+    {
+        return $this->hasModule(Module::CHATS) || $this->hasModule(Module::WHATSAPP);
+    }
+
+    /**
      * Whether the user may use the chat provider (a ChatProvider slug) on
-     * the chat screen: in any workspace where they have the `chats` module
-     * and the super admin switched the provider on both for the workspace
-     * and for them — always for the super admin, while the provider is
-     * active.
+     * the chat screen, while the provider is active: always for the super
+     * admin; WhatsApp with the `whatsapp` module (its numbers are the
+     * user's own); otherwise in any workspace where they have the `chats`
+     * module and the super admin switched the provider on both for the
+     * workspace and for them.
      */
     public function hasChatProvider(string $providerSlug): bool
     {
@@ -129,6 +140,10 @@ class User extends Authenticatable implements HasLocalePreference
         }
 
         if ($this->isSuperAdmin()) {
+            return true;
+        }
+
+        if ($providerSlug === ChatProvider::WHATSAPP && $this->hasModule(Module::WHATSAPP)) {
             return true;
         }
 

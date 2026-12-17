@@ -33,6 +33,7 @@ final readonly class ChatCapabilities
      * @param  bool  $externalLink  the conversation opens on the provider
      * @param  string  $formatting  the markup of the texts: `mrkdwn` (Slack), `whatsapp`, `plain`
      * @param  bool  $polls  polls can be sent (OutgoingChatMessage::$poll)
+     * @param  bool  $quotes  a message can answer another, quoting it (OutgoingChatMessage::$replyToId)
      */
     public function __construct(
         public bool $send = false,
@@ -52,6 +53,7 @@ final readonly class ChatCapabilities
         public bool $externalLink = false,
         public string $formatting = 'plain',
         public bool $polls = false,
+        public bool $quotes = false,
     ) {}
 
     /**
@@ -77,6 +79,7 @@ final readonly class ChatCapabilities
             externalLink: $this->externalLink,
             formatting: $this->formatting,
             polls: false,
+            quotes: false,
         );
     }
 
@@ -105,6 +108,7 @@ final readonly class ChatCapabilities
             'external_link' => $this->externalLink,
             'formatting' => $this->formatting,
             'polls' => $this->polls,
+            'quotes' => $this->quotes,
         ];
     }
 }

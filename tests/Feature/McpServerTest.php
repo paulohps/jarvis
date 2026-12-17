@@ -179,8 +179,11 @@ test('an unexpected failure on one conversation still reports the ones sent', fu
         ->assertSee('it may not have gone');
 });
 
-test('a channel switched off for the user is refused', function () {
-    $this->owner->memberships()->sole()->chatProviders()->detach(ChatProvider::idFor(ChatProvider::WHATSAPP));
+test('a channel the user may no longer use is refused', function () {
+    // The WhatsApp module gives the channel; without it, the switch decides.
+    $membership = $this->owner->memberships()->sole();
+    $membership->modules()->detach(Module::idFor(Module::WHATSAPP));
+    $membership->chatProviders()->detach(ChatProvider::idFor(ChatProvider::WHATSAPP));
     $this->owner->forgetMemberships();
 
     ($this->as)($this->everything)

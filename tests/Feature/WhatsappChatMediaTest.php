@@ -1,7 +1,7 @@
 <?php
 
 use App\Actions\Whatsapp\SendWhatsappChatMessage;
-use App\Livewire\Whatsapp\Chat;
+use App\Livewire\Chats\ChatsPage;
 use App\Models\Module;
 use App\Models\User;
 use App\Models\WhatsappAccount;
@@ -26,7 +26,7 @@ beforeEach(function () {
     FakeEvolutionApi::install();
     config(['services.evolution.webhook_secret' => 'shared-secret']);
 
-    $this->owner = User::factory()->withModules([Module::WHATSAPP])->create(['timezone' => 'UTC']);
+    $this->owner = User::factory()->withModules([Module::CHATS, Module::WHATSAPP])->create(['timezone' => 'UTC']);
     $this->account = WhatsappAccount::factory()->open()->for($this->owner)->create();
     $this->ana = '5511911110000@s.whatsapp.net';
 
@@ -45,7 +45,7 @@ beforeEach(function () {
     );
 });
 
-test('a media is only described until the owner loads it, then shows in the chat and can be downloaded', function () {
+test('a media is only described until it is asked for, then shows in the chat and can be downloaded', function () {
     ($this->postEvent)('messages.upsert', ($this->media)('IMG1', 'imageMessage', ['mimetype' => 'image/png', 'caption' => 'Olha isso', 'fileLength' => '68'], ['base64' => FakeEvolutionApi::MEDIA_BASE64]))
         ->assertOk();
 
@@ -57,17 +57,13 @@ test('a media is only described until the owner loads it, then shows in the chat
 
     $mediaUrl = route('whatsapp.chat.media', $message);
 
+    // The chat screen shows it through its signed file link, which fetches it when the browser asks.
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $message->target->friendly_id])
-        ->assertSeeHtml('data-chat-media="image"')
-        ->assertSeeHtml('data-chat-load="'.$message->friendly_id.'"')
-        ->assertDontSeeHtml('<img src="'.$mediaUrl.'"')
-        ->assertDontSeeHtml('data-chat-download=')
+        ->test(ChatsPage::class, ['conversationId' => $message->target->conversation->friendly_id])
+        ->assertSeeHtml('data-chat-file-kind="image"')
+        ->assertSeeHtml('/chats/files/'.$message->target->conversation->friendly_id.'/'.$message->friendly_id.'/')
         ->call('loadMedia', $message->friendly_id)
         ->assertSet('error', null)
-        ->assertSeeHtml('<img src="'.$mediaUrl.'"')
-        ->assertSeeHtml('data-chat-download="'.$message->friendly_id.'"')
-        ->assertDontSeeHtml('data-chat-load=')
         ->call('loadMedia', $message->friendly_id);
 
     // Opening the chat also asks for its presence (WatchWhatsappChatPresence).
@@ -100,8 +96,8 @@ test('a file too big stays on the phone, and WhatsApp failing to hand it over is
     expect($big->media_size)->toBe(4294967296)->and($big->canDownloadMedia())->toBeFalse();
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $big->target->friendly_id])
-        ->assertDontSeeHtml('data-chat-download="'.$big->friendly_id.'"')
+        ->test(ChatsPage::class, ['conversationId' => $big->target->conversation->friendly_id])
+        ->assertDontSeeHtml('/chats/files/'.$big->target->conversation->friendly_id.'/'.$big->friendly_id.'/')
         ->assertSee('Too big. See it on the phone.');
 
     $this->actingAs($this->owner)->get(route('whatsapp.chat.media', $big))->assertNotFound();
@@ -110,7 +106,7 @@ test('a file too big stays on the phone, and WhatsApp failing to hand it over is
     $audio = WhatsappChatMessage::query()->where('external_id', 'AUD1')->sole();
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $audio->target->friendly_id])
+        ->test(ChatsPage::class, ['conversationId' => $audio->target->conversation->friendly_id])
         ->call('loadMedia', $audio->friendly_id)
         ->assertSet('error', 'WhatsApp could not hand over the file. Try again in a moment.')
         ->assertSeeHtml('data-chat-load="'.$audio->friendly_id.'"');
@@ -141,13 +137,13 @@ test('a file attached on the screen goes out as a media, the text its caption, a
     $chat = WhatsappTarget::factory()->contact()->create(['whatsapp_account_id' => $this->account->id, 'jid' => $this->ana, 'last_message_at' => now()]);
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $chat->friendly_id])
-        ->set('attachment', UploadedFile::fake()->image('foto.png', 10, 10))
-        ->assertSeeHtml('data-chat-attachment')
+        ->test(ChatsPage::class, ['conversationId' => $chat->conversation->friendly_id])
+        ->set('attachments', [UploadedFile::fake()->image('foto.png', 10, 10)])
+        ->assertSeeHtml('data-chat-attachments')
         ->set('text', 'Olha a foto')
         ->call('send')
         ->assertHasNoErrors()
-        ->assertSet('attachment', null);
+        ->assertSet('attachments', []);
 
     Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '/message/sendMedia/')
         && $request['mediatype'] === 'image'
@@ -169,43 +165,21 @@ test('an audio goes out as a voice note and a file of another type as a document
     $chat = WhatsappTarget::factory()->contact()->create(['whatsapp_account_id' => $this->account->id, 'jid' => $this->ana, 'last_message_at' => now()]);
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $chat->friendly_id])
-        ->set('attachment', UploadedFile::fake()->createWithContent('nota.mp3', 'ID3audio')->mimeType('audio/mpeg'))
+        ->test(ChatsPage::class, ['conversationId' => $chat->conversation->friendly_id])
+        // What goes is told by what the file holds: an ID3 tag and an MPEG frame.
+        ->set('attachments', [UploadedFile::fake()->createWithContent('nota.mp3', "ID3\x04\x00\x00\x00\x00\x00\x00\xff\xfb\x90\x64".str_repeat("\x00", 10))->mimeType('audio/mpeg')])
         ->call('send')
         ->assertHasNoErrors()
-        ->set('attachment', UploadedFile::fake()->create('planilha.csv', 1, 'text/csv'))
+        ->set('attachments', [UploadedFile::fake()->create('planilha.csv', 1, 'text/csv')])
         ->call('send')
         ->assertHasNoErrors()
-        ->set('attachment', UploadedFile::fake()->create('enorme.zip', SendWhatsappChatMessage::MAX_FILE_KILOBYTES + 1, 'application/zip'))
-        ->assertHasErrors('attachment');
+        ->set('attachments', [UploadedFile::fake()->create('enorme.zip', SendWhatsappChatMessage::MAX_FILE_KILOBYTES + 1, 'application/zip')])
+        ->assertHasErrors('attachments.0');
 
     Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '/message/sendWhatsAppAudio/'));
     Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '/message/sendMedia/')
         && $request['mediatype'] === 'document'
         && $request['fileName'] === 'planilha.csv');
-});
-
-test('an opened chat asks WhatsApp for its picture at most once a day, and shows it', function () {
-    $chat = WhatsappTarget::factory()->contact()->create(['whatsapp_account_id' => $this->account->id, 'jid' => $this->ana, 'last_message_at' => now()]);
-
-    $component = Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $chat->friendly_id])
-        ->assertSeeHtml('$wire.refreshPicture(')
-        ->assertDontSeeHtml('data-chat-picture')
-        ->call('refreshPicture', $chat->friendly_id)
-        ->assertSeeHtml('src="'.e(FakeEvolutionApi::PICTURE_URL).'"')
-        ->assertDontSeeHtml('$wire.refreshPicture(')
-        ->call('refreshPicture', $chat->friendly_id);
-
-    // Opening the chat also asks for its presence (WatchWhatsappChatPresence).
-    expect(Http::recorded(fn (Request $request): bool => ! str_contains($request->url(), '/chat/sendPresence/')))->toHaveCount(1);
-    Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '/chat/fetchProfilePictureUrl/') && $request['number'] === $this->ana);
-
-    $this->travel(25)->hours();
-    FakeEvolutionApi::install(['profilePicture' => ['wuid' => $this->ana, 'profilePictureUrl' => null]]);
-    $component->call('refreshPicture', $chat->friendly_id)->assertDontSeeHtml('data-chat-picture');
-
-    expect($chat->fresh()->picture_url)->toBeNull();
 });
 
 test('an audio comes converted to MP4 so Safari plays it, and one kept in Ogg is swapped once', function () {

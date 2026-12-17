@@ -143,33 +143,26 @@ final class AppNavigation
 
     /**
      * WhatsApp and Chats as one entry, organized by what the user does, not
-     * by channel: the inbox (every channel on the chat screen; the WhatsApp
-     * screen without the chats module), the scheduled messages, the sending
-     * history and the channels (where WhatsApp numbers and Slack workspaces
-     * are connected, the WhatsApp screen among them) — only those of the
-     * modules the user has.
+     * by channel: the inbox (every channel, WhatsApp included, on the chat
+     * screen), the scheduled messages, the sending history and the channels
+     * (where WhatsApp numbers and Slack workspaces are connected). Either
+     * module opens the chat screens (User::usesChats()); the WhatsApp
+     * module's own screens (numbers, message templates, their history) are
+     * reached from those.
      *
      * @param  list<string>  $modules  `whatsapp` and/or `chats`
      */
     public static function messagingGroup(array $modules): NavigationItem
     {
         $hasWhatsapp = in_array(Module::WHATSAPP, $modules, true);
-        $hasChats = in_array(Module::CHATS, $modules, true);
+        $whatsappRoutes = fn (string $pattern): array => $hasWhatsapp ? [$pattern] : [];
 
-        $children = array_values(array_filter([
-            new NavigationItem('chats-inbox', __('Inbox'), $hasChats ? 'chats.chat' : 'whatsapp.chat', 'inbox', activeRoutes: $hasChats ? ['whatsapp.chat'] : []),
-            match (true) {
-                $hasChats => new NavigationItem('chats-scheduled', __('Scheduled'), 'chats.scheduled', 'clock', activeRoutes: $hasWhatsapp ? ['whatsapp.messages.*'] : []),
-                $hasWhatsapp => new NavigationItem('chats-scheduled', __('Scheduled'), 'whatsapp.messages.index', 'clock'),
-                default => null,
-            },
-            match (true) {
-                $hasChats => new NavigationItem('chats-history', __('Sending history'), 'chats.history', 'queue-list', activeRoutes: $hasWhatsapp ? ['whatsapp.history.*'] : []),
-                $hasWhatsapp => new NavigationItem('chats-history', __('Sending history'), 'whatsapp.history.index', 'queue-list'),
-                default => null,
-            },
-            new NavigationItem('chats-channels', __('Channels'), $hasChats ? 'chats.index' : 'whatsapp.accounts.index', 'squares-2x2', activeRoutes: $hasWhatsapp ? ['whatsapp.accounts.*'] : []),
-        ]));
+        $children = [
+            new NavigationItem('chats-inbox', __('Inbox'), 'chats.chat', 'inbox'),
+            new NavigationItem('chats-scheduled', __('Scheduled'), 'chats.scheduled', 'clock', activeRoutes: $whatsappRoutes('whatsapp.messages.*')),
+            new NavigationItem('chats-history', __('Sending history'), 'chats.history', 'queue-list', activeRoutes: $whatsappRoutes('whatsapp.history.*')),
+            new NavigationItem('chats-channels', __('Channels'), 'chats.index', 'squares-2x2', activeRoutes: $whatsappRoutes('whatsapp.accounts.*')),
+        ];
 
         return new NavigationItem(
             'messaging',
@@ -177,7 +170,7 @@ final class AppNavigation
             $children[0]->route,
             self::MODULE_ICONS[Module::CHATS],
             $children,
-            array_values(array_filter([$hasWhatsapp ? 'whatsapp.*' : null, $hasChats ? 'chats.*' : null])),
+            array_values(array_filter([$hasWhatsapp ? 'whatsapp.*' : null, 'chats.*'])),
         );
     }
 

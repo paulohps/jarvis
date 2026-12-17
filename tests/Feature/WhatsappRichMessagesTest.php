@@ -1,6 +1,6 @@
 <?php
 
-use App\Livewire\Whatsapp\Chat;
+use App\Livewire\Chats\ChatsPage;
 use App\Livewire\Whatsapp\ChatInfo;
 use App\Models\Module;
 use App\Models\User;
@@ -24,7 +24,7 @@ beforeEach(function () {
     FakeEvolutionApi::install();
     config(['services.evolution.webhook_secret' => 'shared-secret']);
 
-    $this->owner = User::factory()->withModules([Module::WHATSAPP])->create(['timezone' => 'UTC']);
+    $this->owner = User::factory()->withModules([Module::CHATS, Module::WHATSAPP])->create(['timezone' => 'UTC']);
     $this->token = $this->owner->createToken('iPhone')->plainTextToken;
     $this->account = WhatsappAccount::factory()->open()->for($this->owner)->create(['instance_name' => 'jarvis']);
     $this->ana = WhatsappTarget::factory()->contact()->create(['whatsapp_account_id' => $this->account->id, 'name' => 'Ana', 'jid' => '5511911110000@s.whatsapp.net', 'last_message_at' => now()]);
@@ -74,7 +74,7 @@ test('an answer keeps what it quotes, a mention shows the name, a forward is mar
         ->assertJsonPath('data.0.forwarded', false);
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->family->friendly_id])
+        ->test(ChatsPage::class, ['conversationId' => $this->family->conversation->friendly_id])
         ->assertSeeHtml('data-chat-quoted="'.$original->friendly_id.'"')
         ->assertSeeHtml('Eu vou, <span class="font-medium text-chat-link" data-chat-mention>@Ana</span> também')
         ->assertSeeHtml('data-chat-forwarded');
@@ -93,7 +93,7 @@ test('a location, contacts and a poll are kept with what they carry', function (
         ->assertJsonPath('data.2.location.latitude', -23.5613);
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->family->friendly_id])
+        ->test(ChatsPage::class, ['conversationId' => $this->family->conversation->friendly_id])
         ->assertSeeHtml('data-chat-location')
         ->assertSeeHtml('data-chat-contact')
         ->assertSeeHtml('data-chat-poll');
@@ -119,11 +119,11 @@ test('messages are searched, starred and listed by kind in the side panel, and s
 
     // The chat loads back as far as the message and scrolls to it.
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->ana->friendly_id])
+        ->test(ChatsPage::class, ['conversationId' => $this->ana->conversation->friendly_id])
         ->assertDontSeeHtml('data-chat-message="'.$old->friendly_id.'"')
-        ->call('showMessage', $old->friendly_id)
+        ->dispatch('whatsapp-show-message', messageId: $old->friendly_id)
         ->assertSeeHtml('data-chat-message="'.$old->friendly_id.'"')
-        ->assertDispatched('whatsapp-scroll-to', messageId: $old->friendly_id);
+        ->assertDispatched('chat-scroll-to', messageId: $old->friendly_id);
 
     $this->withToken($this->token)->postJson(route('api.whatsapp.conversations.star', [$this->ana, $old->friendly_id]), ['starred' => true])
         ->assertOk()
@@ -151,10 +151,10 @@ test('messages are searched, starred and listed by kind in the side panel, and s
 
 test('a voice note recorded in the composer goes out on its own, keeping what was typed', function () {
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->ana->friendly_id])
+        ->test(ChatsPage::class, ['conversationId' => $this->ana->conversation->friendly_id])
         ->assertSeeHtml('data-chat-voice-record')
         ->set('text', 'Ainda escrevendo')
-        ->set('voiceNote', UploadedFile::fake()->createWithContent('voice-note.ogg', 'OggS')->mimeType('audio/ogg'))
+        ->set('voiceNote', UploadedFile::fake()->createWithContent('voice-note.ogg', "OggS\x00\x02".str_repeat("\x00", 8)."\x01".str_repeat("\x00", 11)."\x01\x13OpusHead\x01\x01\x38\x01\x80\xbb".str_repeat("\x00", 5))->mimeType('audio/ogg'))
         ->call('sendVoice')
         ->assertHasNoErrors()
         ->assertSet('text', 'Ainda escrevendo')
@@ -169,14 +169,14 @@ test('the chat list sums the last message up as WhatsApp does, and an edit envel
 
     WhatsappChatMessage::factory()->create(['whatsapp_target_id' => $this->ana->id, 'message_type' => 'imageMessage', 'body' => null, 'sent_at' => now()]);
     WhatsappChatMessage::factory()->create(['whatsapp_target_id' => $this->family->id, 'message_type' => 'viewOnceMessageV2', 'body' => null, 'sent_at' => now()->subMinute()]);
+    // As the webhook does once the message is kept: the chat gets its moment, and its entry the message.
+    $this->ana->forceFill(['last_message_at' => now()->addSecond()])->save();
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->family->friendly_id])
-        ->assertSeeHtml('data-chat-item-preview-icon="photo"')
+        ->test(ChatsPage::class, ['conversationId' => $this->family->conversation->friendly_id])
         ->assertSee('Photo')
         ->assertDontSee('[imageMessage]')
-        ->assertSeeHtml('data-chat-unsupported="viewOnceMessageV2"')
-        ->assertSee('You received a view once message. For more privacy, it can only be opened on the phone.');
+        ->assertDontSee('viewOnceMessageV2');
 });
 
 test('a text shows bold, italic, strikethrough, code and links as WhatsApp formats them, escaped', function () {

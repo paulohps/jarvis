@@ -2,13 +2,11 @@
 
 use App\Actions\Whatsapp\ScheduleWhatsappMessage;
 use App\Actions\Whatsapp\UpdateWhatsappMessage;
-use App\Livewire\Whatsapp\Chat;
 use App\Livewire\Whatsapp\ChatContent;
 use App\Livewire\Whatsapp\MessageForm;
 use App\Livewire\Whatsapp\MessageList;
 use App\Models\DeliveryStatus;
 use App\Models\Module;
-use App\Models\Recurrence;
 use App\Models\RecurrenceFrequency;
 use App\Models\User;
 use App\Models\WhatsappAccount;
@@ -214,16 +212,4 @@ test('the api schedules a poll and sends one now', function () {
         ->assertSuccessful();
 
     expect(($this->sentPolls)()->sole()['name'])->toBe('Now?');
-});
-
-test('the chat lists a scheduled poll', function () {
-    $message = WhatsappMessage::factory()->poll()
-        ->has(Recurrence::factory()->once()->state(['next_run_at' => '2026-10-06 12:00:00']), 'recurrence')
-        ->create(['user_id' => $this->owner->id, 'whatsapp_account_id' => $this->account->id]);
-    $message->targets()->attach($this->ana);
-
-    Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->ana->friendly_id])
-        ->assertSeeHtml('data-chat-scheduled-poll')
-        ->assertSee('Lunch?');
 });

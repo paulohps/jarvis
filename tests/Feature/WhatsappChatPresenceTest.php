@@ -2,7 +2,7 @@
 
 use App\Events\WhatsappChatPresenceChanged;
 use App\Jobs\SendWhatsappPresence;
-use App\Livewire\Whatsapp\Chat;
+use App\Livewire\Chats\ChatsPage;
 use App\Models\Module;
 use App\Models\User;
 use App\Models\WhatsappAccount;
@@ -19,7 +19,7 @@ beforeEach(function () {
     $this->seed(LookupSeeder::class);
     config(['services.evolution.webhook_secret' => 'shared-secret']);
 
-    $this->owner = User::factory()->withModules([Module::WHATSAPP])->create();
+    $this->owner = User::factory()->withModules([Module::CHATS, Module::WHATSAPP])->create();
     $this->account = WhatsappAccount::factory()->open()->for($this->owner)->create();
     $this->ana = WhatsappTarget::factory()->contact()->create([
         'whatsapp_account_id' => $this->account->id, 'name' => 'Ana', 'jid' => '5511911110000@s.whatsapp.net', 'lid' => '81234567890123@lid', 'last_message_at' => now(),
@@ -80,15 +80,13 @@ test('the presence of an unknown chat is ignored', function () {
 test('opening a chat asks whatsapp for its presence, unseen by the contact', function () {
     FakeEvolutionApi::install();
     Bus::fake();
-    $bruno = WhatsappTarget::factory()->contact()->create(['whatsapp_account_id' => $this->account->id, 'name' => 'Bruno', 'jid' => '5511922220000@s.whatsapp.net']);
+    $bruno = WhatsappTarget::factory()->contact()->create(['whatsapp_account_id' => $this->account->id, 'name' => 'Bruno', 'jid' => '5511922220000@s.whatsapp.net', 'last_message_at' => now()]);
 
     Livewire::actingAs($this->owner)
-        ->test(Chat::class, ['chatId' => $this->ana->friendly_id])
-        ->call('openChat', $bruno->friendly_id);
+        ->test(ChatsPage::class, ['conversationId' => $this->ana->conversation->friendly_id])
+        ->call('openConversation', $bruno->conversation->friendly_id);
 
-    foreach (['5511911110000@s.whatsapp.net', '5511922220000@s.whatsapp.net'] as $jid) {
-        Bus::assertDispatchedAfterResponse(SendWhatsappPresence::class, fn (SendWhatsappPresence $job): bool => $job->jid === $jid
-            && $job->presence === 'paused'
-            && $job->milliseconds === 0);
-    }
+    Bus::assertDispatchedAfterResponse(SendWhatsappPresence::class, fn (SendWhatsappPresence $job): bool => $job->jid === '5511922220000@s.whatsapp.net'
+        && $job->presence === 'paused'
+        && $job->milliseconds === 0);
 });

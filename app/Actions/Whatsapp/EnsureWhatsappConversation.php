@@ -21,12 +21,17 @@ use App\Models\WhatsappTarget;
  */
 final readonly class EnsureWhatsappConversation
 {
-    public function __invoke(WhatsappTarget $target): ?ChatConversation
+    /**
+     * @param  bool  $evenWithoutChat  the user opens the chat (a new chat, a
+     *                                 new group): its entry is written even before a message, and
+     *                                 stays (the observer only writes entries of chats)
+     */
+    public function __invoke(WhatsappTarget $target, bool $evenWithoutChat = false): ?ChatConversation
     {
         $target->loadMissing('account');
         $entry = $target->conversation;
 
-        if (! $target->hasChat()) {
+        if (! $target->hasChat() && ! $evenWithoutChat) {
             $entry?->delete();
             $target->setRelation('conversation', null);
 

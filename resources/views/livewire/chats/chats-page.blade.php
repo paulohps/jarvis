@@ -17,9 +17,25 @@
     $chipOn = 'bg-chat-bubble-out font-medium text-chat-text';
     $chipOff = 'bg-chat-panel text-chat-meta hover:bg-chat-list-active';
     $menuItem = 'flex w-full items-center gap-3 rounded-control px-3 py-2 text-left text-sm hover:bg-fill focus:bg-fill focus:outline-none disabled:opacity-50';
+    $menuSection = 'px-3 pt-2 pb-1 text-[0.6875rem] font-semibold tracking-wide text-secondary-label uppercase';
+    $whatsappAccounts = $this->whatsappAccounts;
+    // A new group is made on the number of the open WhatsApp chat, else the first one.
+    $groupAccount = $whatsappChat?->account ?? $whatsappAccounts->first(fn ($account) => $account->isOpen());
 @endphp
 
-<div class="flex h-full w-full overflow-hidden bg-grouped-background" data-chat-screen>
+<div class="flex h-full w-full overflow-hidden bg-grouped-background" data-chat-screen
+     @if ($this->whatsappAccounts->isNotEmpty())
+         x-data="{ markSeen() { if (@js($whatsappChat !== null) && document.visibilityState === 'visible') { $wire.sendWhatsappReadReceipts() } } }"
+         x-on:visibilitychange.document="markSeen()"
+         x-init="$store.whatsappPresence?.start(@js(\App\Events\NotificationCreated::channelFor(auth()->id())), @js([
+             'typing' => __('typing…'),
+             'typingWho' => __(':who is typing…'),
+             'recording' => __('recording audio…'),
+             'recordingWho' => __(':who is recording audio…'),
+             'online' => __('online'),
+             'lastSeen' => __('last seen :time'),
+         ]))"
+     @endif>
     <style>
         .chat-body .chat-mention { color: var(--color-chat-link); font-weight: 500; }
         .chat-body .chat-link { color: var(--color-chat-link); text-decoration: underline; }
@@ -49,6 +65,12 @@
             <div class="flex items-center justify-between gap-2">
                 <x-ui.brand :href="route('chats.index')" />
                 <div class="flex items-center gap-1">
+                    @if ($whatsappAccounts->isNotEmpty())
+                        <x-whatsapp.chat-action icon="pencil-square" :title="__('New WhatsApp chat')" wire:click="startNewChat" data-chat-new />
+                        @if ($groupAccount !== null)
+                            <x-whatsapp.chat-action icon="user-group" :title="__('New WhatsApp group')" x-on:click="$dispatch('whatsapp-new-group')" data-chat-new-group-open />
+                        @endif
+                    @endif
                     <x-whatsapp.chat-action icon="check-circle" :title="__('Select conversations')" x-on:click="selecting = ! selecting; picked = []" x-bind:aria-pressed="selecting.toString()" data-chat-select-toggle />
                     <x-whatsapp.chat-action icon="link" :title="__('Channels')" x-on:click="window.open('{{ route('chats.index') }}', '_blank')" data-chat-channels-link />
                 </div>
@@ -169,7 +191,8 @@
                 {{-- A WhatsApp conversation opens its contact's or group's details, as the WhatsApp screen does. --}}
                 <{{ $whatsappChat === null ? 'div' : 'button' }} @if ($whatsappChat !== null) type="button" wire:click="openInfo('{{ \App\Livewire\Whatsapp\ChatInfo::TAB_DETAILS }}')" aria-label="{{ $conversation->isDirect() ? __('Contact info') : __('Group info') }}" data-chat-open-details @endif
                      class="flex min-w-0 flex-1 items-center gap-3 rounded-control text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-tint">
-                    <x-whatsapp.avatar :name="$conversation->displayName()" :picture="$conversation->picture_url" wire:key="avatar-{{ $conversation->friendly_id }}" />
+                    <x-whatsapp.avatar :name="$conversation->displayName()" :picture="$conversation->picture_url" wire:key="avatar-{{ $conversation->friendly_id }}"
+                                       :x-init="$whatsappChat !== null && \App\Actions\Whatsapp\RefreshWhatsappChatPicture::isDue($whatsappChat) ? '$wire.refreshWhatsappPicture()' : null" />
                     <span class="flex min-w-0 flex-1 flex-col">
                         <span class="flex items-center gap-2 truncate font-semibold text-label" data-chat-title>
                             <x-chats.provider-icon :provider="$conversation->provider->slug" :title="$conversation->provider->name" class="size-4" />
@@ -185,7 +208,13 @@
                                 $conversation->contact !== null ? __('Contact: :name', ['name' => $conversation->contact->name]) : null,
                             ]);
                         @endphp
-                        <span class="flex min-w-0 items-center gap-2 truncate text-xs text-secondary-label" data-chat-subtitle>
+                        @if ($whatsappChat !== null)
+                            <span class="block truncate text-xs font-medium text-success" x-cloak
+                                  x-show="$store.whatsappPresence.text('{{ $whatsappChat->friendly_id }}') !== ''"
+                                  x-text="$store.whatsappPresence.text('{{ $whatsappChat->friendly_id }}')" data-chat-presence aria-live="polite"></span>
+                        @endif
+                        <span class="flex min-w-0 items-center gap-2 truncate text-xs text-secondary-label" data-chat-subtitle
+                              @if ($whatsappChat !== null) x-show="$store.whatsappPresence.text('{{ $whatsappChat->friendly_id }}') === ''" @endif>
                             @foreach ($conversation->tags as $tag)
                                 <span class="inline-flex shrink-0 items-center gap-1 font-medium text-label" data-chat-tag="{{ $tag->friendly_id }}">
                                     <span class="size-2 rounded-full" style="background-color: {{ $tag->hex() }}"></span>{{ $tag->name }}
@@ -212,21 +241,6 @@
                         <x-whatsapp.chat-action icon="ellipsis-vertical" :title="__('More actions')" x-on:click="open = ! open" aria-haspopup="menu" x-bind:aria-expanded="open.toString()" />
                         <div x-show="open" x-cloak x-transition.opacity.duration.100ms role="menu" x-on:click="open = false"
                              class="absolute top-full right-0 z-40 mt-1 flex max-h-[calc(100dvh-5rem)] w-64 flex-col overflow-y-auto rounded-card bg-secondary-grouped-background p-1.5 text-label shadow-lg ring-1 ring-separator">
-                            @if ($whatsappChat !== null)
-                                <button type="button" role="menuitem" class="{{ $menuItem }}" wire:click="openInfo('{{ \App\Livewire\Whatsapp\ChatInfo::TAB_DETAILS }}')" data-chat-open-info>
-                                    <x-icon name="information-circle" class="size-5 text-secondary-label" aria-hidden="true" />{{ $conversation->isDirect() ? __('Contact info') : __('Group info') }}
-                                </button>
-                                <button type="button" role="menuitem" class="{{ $menuItem }}" wire:click="openInfo('{{ \App\Livewire\Whatsapp\ChatInfo::TAB_STARRED }}')" data-chat-open-starred>
-                                    <x-icon name="star" class="size-5 text-secondary-label" aria-hidden="true" />{{ __('Starred messages') }}
-                                </button>
-                                <button type="button" role="menuitem" class="{{ $menuItem }}" wire:click="openInfo('{{ \App\Livewire\Whatsapp\ChatInfo::TAB_MEDIA }}')" data-chat-open-media>
-                                    <x-icon name="photo" class="size-5 text-secondary-label" aria-hidden="true" />{{ __('Media, documents and links') }}
-                                </button>
-                                <a href="{{ $this->whatsappScreenUrl() }}" role="menuitem" class="{{ $menuItem }}" data-chat-whatsapp-screen>
-                                    <x-icon name="chat-bubble-left-right" class="size-5 text-secondary-label" aria-hidden="true" />{{ __('Open on the WhatsApp screen') }}
-                                </a>
-                                <div class="my-1 border-t border-separator"></div>
-                            @endif
                             <button type="button" role="menuitem" class="{{ $menuItem }}" wire:click="togglePin('{{ $conversation->friendly_id }}')" data-chat-pin>
                                 <x-icon name="bookmark" class="size-5 text-secondary-label" aria-hidden="true" />{{ $conversation->isPinned() ? __('Unpin') : __('Pin') }}
                             </button>
@@ -265,10 +279,41 @@
                             <button type="button" role="menuitem" class="{{ $menuItem }}" wire:click="archive('{{ $conversation->friendly_id }}', {{ $conversation->isArchived() ? 'false' : 'true' }})" data-chat-archive>
                                 <x-icon name="archive-box" class="size-5 text-secondary-label" aria-hidden="true" />{{ $conversation->isArchived() ? __('Unarchive') : __('Archive') }}
                             </button>
+                            {{-- What only the conversation's channel has. --}}
                             <div class="my-1 border-t border-separator"></div>
+                            <p class="{{ $menuSection }}" data-chat-menu-section="{{ $conversation->provider->slug }}">{{ $conversation->provider->name }}</p>
+                            @if ($whatsappChat !== null)
+                                <button type="button" role="menuitem" class="{{ $menuItem }}" wire:click="openInfo('{{ \App\Livewire\Whatsapp\ChatInfo::TAB_DETAILS }}')" data-chat-open-info>
+                                    <x-icon name="information-circle" class="size-5 text-secondary-label" aria-hidden="true" />{{ $conversation->isDirect() ? __('Contact info') : __('Group info') }}
+                                </button>
+                                <button type="button" role="menuitem" class="{{ $menuItem }}" wire:click="openInfo('{{ \App\Livewire\Whatsapp\ChatInfo::TAB_SEARCH }}')" data-chat-open-search-menu>
+                                    <x-icon name="magnifying-glass" class="size-5 text-secondary-label" aria-hidden="true" />{{ __('Search in the chat') }}
+                                </button>
+                                <button type="button" role="menuitem" class="{{ $menuItem }}" wire:click="openInfo('{{ \App\Livewire\Whatsapp\ChatInfo::TAB_STARRED }}')" data-chat-open-starred>
+                                    <x-icon name="star" class="size-5 text-secondary-label" aria-hidden="true" />{{ __('Starred messages') }}
+                                </button>
+                                <button type="button" role="menuitem" class="{{ $menuItem }}" wire:click="openInfo('{{ \App\Livewire\Whatsapp\ChatInfo::TAB_MEDIA }}')" data-chat-open-media>
+                                    <x-icon name="photo" class="size-5 text-secondary-label" aria-hidden="true" />{{ __('Media, documents and links') }}
+                                </button>
+                                <button type="button" role="menuitem" class="{{ $menuItem }}" wire:click="openWhatsappSettings" data-chat-settings>
+                                    <x-icon name="shield-check" class="size-5 text-secondary-label" aria-hidden="true" />{{ __('Privacy and notifications') }}
+                                </button>
+                            @endif
                             <button type="button" role="menuitem" class="{{ $menuItem }}" wire:click="syncConversation" data-chat-sync>
                                 <x-icon name="arrow-path" class="size-5 text-secondary-label" aria-hidden="true" />{{ __('Sync with :channel', ['channel' => $conversation->provider->name]) }}
                             </button>
+
+                            {{-- The same person on the other channels: switches to that conversation. --}}
+                            @foreach ($this->contactConversations->groupBy(fn ($other) => $other->provider->slug) as $otherSlug => $others)
+                                <div class="my-1 border-t border-separator"></div>
+                                <p class="{{ $menuSection }}" data-chat-menu-section="{{ $otherSlug }}">{{ $others->first()->provider->name }}</p>
+                                @foreach ($others as $other)
+                                    <button type="button" role="menuitem" class="{{ $menuItem }}" wire:click="openConversation('{{ $other->friendly_id }}')" data-chat-open-linked="{{ $other->friendly_id }}">
+                                        <x-chats.provider-icon :provider="$otherSlug" class="size-5" />
+                                        <span class="min-w-0 flex-1 truncate">{{ __('Open on :channel: :name', ['channel' => $other->provider->name, 'name' => $other->displayName()]) }}</span>
+                                    </button>
+                                @endforeach
+                            @endforeach
                         </div>
                     </div>
                 </div>
@@ -350,7 +395,14 @@
                                 $previousDay = null;
                                 $previousSender = null;
                                 $showsSender = ! $conversation->isDirect();
+                                $whatsappRows = $this->whatsappMessages;
+                                // A group asks WhatsApp once for the pictures of who sent the shown messages.
+                                $groupSenders = $whatsappChat?->isGroup() ? collect($whatsappRows)->reject->from_me->pluck('sender_jid')->filter()->unique()->sort()->values()->all() : [];
+                                $drafted = $this->draftedMessages;
                             @endphp
+                            @if ($groupSenders !== [])
+                                <li class="hidden" wire:key="sender-pictures-{{ md5(implode(',', $groupSenders)) }}" x-init="$wire.loadWhatsappSenderPictures()"></li>
+                            @endif
                             @foreach ($this->messages as $message)
                                 @php
                                     $sentAt = $message->sentAt->setTimezone($timezone);
@@ -368,7 +420,7 @@
                                     </li>
                                 @endif
 
-                                @include('livewire.chats.partials.message', ['message' => $message, 'startsRun' => $startsRun, 'showsSender' => $showsSender && ! $message->fromMe, 'inThread' => false])
+                                @include('livewire.chats.partials.message', ['message' => $message, 'startsRun' => $startsRun, 'showsSender' => $showsSender && ! $message->fromMe, 'inThread' => false, 'whatsappRow' => $whatsappRows[$message->id] ?? null, 'draftedIn' => isset($whatsappRows[$message->id]) ? ($drafted[$whatsappRows[$message->id]->external_id] ?? null) : null])
                             @endforeach
                         </ol>
 
@@ -380,7 +432,14 @@
                     @if ($selected !== [])
                         <div class="flex items-center gap-2 border-t border-separator bg-chat-panel px-3 py-2 text-sm text-label" data-chat-selection>
                             <span class="flex-1">{{ trans_choice('{1} 1 message picked|[2,*] :count messages picked', count($selected), ['count' => count($selected)]) }}</span>
-                            <x-button :text="__('Write with AI')" icon="sparkles" sm flat color="secondary" wire:click="startDraft" data-chat-draft-selected />
+                            @if ($whatsappChat !== null)
+                                <x-button :text="__('Write with AI')" icon="sparkles" sm flat color="secondary" x-on:click="$dispatch('whatsapp-draft', { replyTo: $wire.selected })" data-chat-draft-selected />
+                            @else
+                                <x-button :text="__('Write with AI')" icon="sparkles" sm flat color="secondary" wire:click="startDraft" data-chat-draft-selected />
+                            @endif
+                            @if ($whatsappChat !== null)
+                                <x-button :text="__('Forward')" icon="arrow-uturn-right" sm flat color="secondary" wire:click="startForward" data-chat-forward-selected />
+                            @endif
                             @if ($canRemind)
                                 <x-button :text="__('Reminder')" icon="bell-alert" sm flat color="secondary" wire:click="startReminder" data-chat-remind-selected />
                             @endif
@@ -402,7 +461,18 @@
                                 </ul>
                             @endif
 
+                            @if (($replying = $this->replyTo) !== null)
+                                <div class="flex items-center gap-2 rounded-control border-l-4 border-chat-link bg-fill px-3 py-1.5 text-sm" data-chat-reply-bar="{{ $replying->id }}">
+                                    <div class="min-w-0 flex-1">
+                                        <p class="text-xs font-medium text-chat-link">{{ $replying->fromMe ? __('You') : ($replying->senderName ?? $conversation->displayName()) }}</p>
+                                        <p class="truncate text-chat-meta">{{ $replying->preview() }}</p>
+                                    </div>
+                                    <x-whatsapp.chat-action size="sm" icon="x-mark" :title="__('Cancel the reply')" wire:click="cancelReply" data-chat-reply-cancel />
+                                </div>
+                            @endif
+
                             @error('text') <p class="text-sm text-danger">{{ $message }}</p> @enderror
+                            @error('reply_to') <p class="text-sm text-danger">{{ $message }}</p> @enderror
                             @error('files') <p class="text-sm text-danger">{{ $message }}</p> @enderror
                             @error('attachments.*') <p class="text-sm text-danger">{{ $message }}</p> @enderror
 
@@ -431,7 +501,7 @@
                                             </label>
                                         @endif
                                         <button type="button" role="menuitem" class="flex items-center gap-3 rounded-control px-3 py-2.5 text-left text-[0.9375rem] hover:bg-fill"
-                                                x-on:click="open = false; $wire.startDraft()" data-chat-draft>
+                                                x-on:click="open = false; {{ $whatsappChat !== null ? '$dispatch(\'whatsapp-draft\', { replyTo: $wire.selected })' : '$wire.startDraft()' }}" data-chat-draft>
                                             <x-icon name="sparkles" class="size-5 text-chat-accent" aria-hidden="true" />{{ __('Write with AI') }}
                                         </button>
                                         <button type="button" role="menuitem" class="flex items-center gap-3 rounded-control px-3 py-2.5 text-left text-[0.9375rem] hover:bg-fill"
@@ -444,11 +514,21 @@
                                                 <x-icon name="chart-bar" class="size-5 text-chat-accent" aria-hidden="true" />{{ __('Poll') }}
                                             </button>
                                         @endif
+                                        @if ($whatsappChat !== null)
+                                            @foreach ([\App\Livewire\Whatsapp\ChatContent::KIND_LOCATION => ['map-pin', __('Location')], \App\Livewire\Whatsapp\ChatContent::KIND_CONTACTS => ['user-circle', __('Contact')], \App\Livewire\Whatsapp\ChatContent::KIND_STICKER => ['face-smile', __('Sticker')]] as $contentKind => [$contentIcon, $contentLabel])
+                                                <button type="button" role="menuitem" class="flex items-center gap-3 rounded-control px-3 py-2.5 text-left text-[0.9375rem] hover:bg-fill"
+                                                        x-on:click="open = false; $dispatch('whatsapp-compose', { kind: '{{ $contentKind }}', replyToId: $wire.replyToId })" data-chat-compose="{{ $contentKind }}">
+                                                    <x-icon :name="$contentIcon" class="size-5 text-chat-accent" aria-hidden="true" />{{ $contentLabel }}
+                                                </button>
+                                            @endforeach
+                                        @endif
                                     </div>
                                 </div>
 
                                 <textarea wire:model="text" rows="1" placeholder="{{ __('Type a message') }}" maxlength="{{ \App\Actions\Chats\SendChatMessage::MAX_LENGTH }}"
-                                          x-data="{ grow() { $el.style.height = 'auto'; $el.style.height = Math.min($el.scrollHeight, 160) + 'px' } }" x-init="grow()" x-on:input="grow()"
+                                          x-data="{ typedAt: 0, grow() { $el.style.height = 'auto'; $el.style.height = Math.min($el.scrollHeight, 160) + 'px' } }" x-init="grow()"
+                                          x-on:input="grow(); @if ($whatsappChat !== null) if (Date.now() - typedAt > 4000) { typedAt = Date.now(); $wire.whatsappTyping() } @endif"
+                                          x-on:chat-reply.window="$el.focus()"
                                           x-on:keydown.enter.prevent="if (! $event.shiftKey) { $el.form.requestSubmit() } else { $el.value += '\n'; $el.dispatchEvent(new Event('input')) }"
                                           class="block max-h-40 min-h-10 min-w-0 flex-1 resize-none rounded-control border-0 bg-chat-bubble-in px-3 py-2.5 text-[0.9375rem] text-chat-text placeholder:text-chat-meta focus:ring-2 focus:ring-tint focus:outline-none"
                                           data-chat-text></textarea>
@@ -503,7 +583,7 @@
                         <div class="flex-1 overflow-y-auto bg-chat-wallpaper px-3 py-3">
                             <ol role="list" class="flex flex-col gap-1">
                                 @foreach ($this->thread as $message)
-                                    @include('livewire.chats.partials.message', ['message' => $message, 'startsRun' => true, 'showsSender' => ! $message->fromMe, 'inThread' => true])
+                                    @include('livewire.chats.partials.message', ['message' => $message, 'startsRun' => true, 'showsSender' => ! $message->fromMe, 'inThread' => true, 'whatsappRow' => null])
                                 @endforeach
                             </ol>
                         </div>
@@ -531,6 +611,152 @@
     @endif
 
     {{-- Dialogs --}}
+    <x-modal wire="showMessageInfo" :title="__('Message info')">
+        @php $infoMessage = $showMessageInfo ? $this->infoMessage : null; @endphp
+        @if ($infoMessage !== null)
+            <div class="flex flex-col gap-4" data-chat-message-info-modal="{{ $infoMessage->friendly_id }}">
+                <div class="rounded-card bg-fill px-3 py-2 text-sm text-label">
+                    <p class="line-clamp-4 break-words whitespace-pre-wrap">{{ $infoMessage->body ?? $infoMessage->bodyOrPlaceholder() }}</p>
+                    <p class="mt-1 text-right text-xs text-secondary-label">{{ __('Sent :when', ['when' => $infoMessage->sent_at->setTimezone($timezone)->isoFormat('lll')]) }}</p>
+                </div>
+
+                @php
+                    $receiptRow = $infoMessage->receipts->first();
+                    $receiptSteps = [
+                        [__('Read'), $receiptRow?->read_at, $infoMessage->receipt >= \App\Models\WhatsappChatMessage::RECEIPT_READ],
+                        [__('Delivered'), $receiptRow?->delivered_at, $infoMessage->receipt >= \App\Models\WhatsappChatMessage::RECEIPT_DELIVERED],
+                    ];
+                    if (in_array($infoMessage->mediaKind(), ['audio', 'video'], true)) {
+                        array_unshift($receiptSteps, [__('Played'), $receiptRow?->played_at, $infoMessage->receipt >= \App\Models\WhatsappChatMessage::RECEIPT_PLAYED]);
+                    }
+                @endphp
+                <dl class="flex flex-col divide-y divide-separator">
+                    @foreach ($receiptSteps as [$stepLabel, $stepAt, $stepReached])
+                        <div class="flex items-center justify-between gap-3 py-2 text-sm" data-chat-message-info-step>
+                            <dt class="flex items-center gap-2 text-label">
+                                <x-icon :name="$stepReached ? 'check-circle' : 'clock'" :solid="$stepReached" @class(['size-5', 'text-tint' => $stepReached, 'text-secondary-label' => ! $stepReached]) aria-hidden="true" />
+                                {{ $stepLabel }}
+                            </dt>
+                            <dd class="text-secondary-label">
+                                {{ $stepAt !== null ? $stepAt->setTimezone($timezone)->isoFormat('lll') : ($stepReached ? __('Yes, time unknown') : '—') }}
+                            </dd>
+                        </div>
+                    @endforeach
+                </dl>
+
+                @if ($whatsappChat?->isGroup())
+                    <p class="text-xs text-secondary-label">{{ __('In a group, WhatsApp does not tell Jarvis who of the members got or read it: the ticks show how far it got.') }}</p>
+                @endif
+            </div>
+        @endif
+    </x-modal>
+
+    <x-modal wire="showForward" :title="trans_choice('{1} Forward 1 message|[2,*] Forward :count messages', count($forwardIds), ['count' => count($forwardIds)])">
+        <form wire:submit="forward" class="flex flex-col gap-4" novalidate data-chat-forward-form>
+            <x-input wire:model.live.debounce.300ms="forwardSearch" :placeholder="__('Search name or number')" icon="magnifying-glass" />
+
+            <ul class="flex max-h-80 flex-col overflow-y-auto rounded-control bg-fill" data-chat-forward-chats>
+                @forelse ($this->forwardChats as $target)
+                    <li wire:key="forward-{{ $target->friendly_id }}">
+                        <label class="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-fill-pressed">
+                            <input type="checkbox" value="{{ $target->friendly_id }}" wire:model.live="forwardTo"
+                                   @disabled(! in_array($target->friendly_id, $forwardTo, true) && count($forwardTo) >= \App\Actions\Whatsapp\ForwardWhatsappChatMessages::MAX_CHATS)
+                                   class="size-4 rounded border-separator text-tint focus:ring-tint" data-chat-forward-to="{{ $target->friendly_id }}">
+                            <x-whatsapp.avatar :target="$target" size="sm" />
+                            <span class="min-w-0 flex-1 truncate text-sm text-label">{{ $target->displayName() }}</span>
+                        </label>
+                    </li>
+                @empty
+                    <li class="px-3 py-4 text-sm text-secondary-label">{{ __('No chat found.') }}</li>
+                @endforelse
+            </ul>
+
+            <p class="text-xs text-secondary-label">{{ __('Up to :max chats. WhatsApp does not show them as forwarded: they go as new messages.', ['max' => \App\Actions\Whatsapp\ForwardWhatsappChatMessages::MAX_CHATS]) }}</p>
+
+            @error('forwardTo') <p role="alert" class="text-xs text-danger">{{ $message }}</p> @enderror
+
+            <div class="flex justify-end gap-2">
+                <x-button type="button" :text="__('Cancel')" flat color="secondary" x-on:click="show = false" />
+                <x-button type="submit" :text="__('Forward')" icon="arrow-uturn-right" loading="forward" :disabled="$forwardTo === []" data-chat-forward-send />
+            </div>
+        </form>
+    </x-modal>
+
+    <x-modal wire="showWhatsappSettings" :title="__('Privacy and notifications')">
+        <div class="flex flex-col gap-6" data-chat-settings-form>
+            @if ($whatsappChat !== null)
+                <form wire:submit="saveWhatsappPrivacy" class="flex flex-col gap-4" novalidate data-chat-privacy>
+                    <div class="flex flex-col gap-1">
+                        <h3 class="text-sm font-semibold text-label">{{ __('Privacy and notifications') }}</h3>
+                        <p class="text-xs text-secondary-label">{{ __('Off, the chat is read and typed in Jarvis only, and the contact sees nothing.') }} {{ __('Notifications also need the Jarvis app signed in, with notifications allowed.') }}</p>
+                    </div>
+
+                    <div class="flex flex-col gap-3 rounded-control bg-fill p-3">
+                        <p class="text-xs font-semibold tracking-wide text-secondary-label uppercase">{{ __('Number :nickname (every chat)', ['nickname' => $whatsappChat->account->nickname]) }}</p>
+                        <x-toggle wire:model="accountPrivacy.read_receipts" :label="__('Send read receipts (blue ticks) when I see a chat')" data-privacy-account-read />
+                        <x-toggle wire:model="accountPrivacy.typing" :label="__('Show “typing…” while I type')" data-privacy-account-typing />
+                        <x-toggle wire:model="accountPrivacy.notifications" :label="__('Notify new messages on my phone (Jarvis app)')" data-privacy-account-notifications />
+                        <x-toggle wire:model="accountPrivacy.phone_reads" :label="__('Mark as read here what I read on the WhatsApp app')" data-privacy-account-phone-reads />
+                    </div>
+
+                        @php $followLabel = fn (bool $on): string => __('As the number (:state)', ['state' => $on ? __('on') : __('off')]); @endphp
+                        <div class="flex flex-col gap-3 rounded-control bg-fill p-3">
+                            <p class="text-xs font-semibold tracking-wide text-secondary-label uppercase">{{ __('Only :name', ['name' => $whatsappChat->displayName()]) }}</p>
+                            <div class="flex flex-col gap-1.5">
+                                <p class="text-sm text-label">{{ __('Read receipts') }}</p>
+                                <x-ui.segmented-control name="privacy-chat-read" :label="__('Read receipts')" wire:model="chatPrivacy.read_receipts" :value="$chatPrivacy['read_receipts']"
+                                                        :options="[\App\Livewire\Chats\ChatsPage::FOLLOW_ACCOUNT => $followLabel((bool) $whatsappChat->account->sends_read_receipts), 'on' => __('On'), 'off' => __('Off')]" data-privacy-chat-read />
+                            </div>
+                            <div class="flex flex-col gap-1.5">
+                                <p class="text-sm text-label">{{ __('“Typing…”') }}</p>
+                                <x-ui.segmented-control name="privacy-chat-typing" :label="__('“Typing…”')" wire:model="chatPrivacy.typing" :value="$chatPrivacy['typing']"
+                                                        :options="[\App\Livewire\Chats\ChatsPage::FOLLOW_ACCOUNT => $followLabel((bool) $whatsappChat->account->sends_typing), 'on' => __('On'), 'off' => __('Off')]" data-privacy-chat-typing />
+                            </div>
+                            <div class="flex flex-col gap-1.5">
+                                <p class="text-sm text-label">{{ __('Notifications on the phone') }}</p>
+                                <x-ui.segmented-control name="privacy-chat-notifications" :label="__('Notifications on the phone')" wire:model="chatPrivacy.notifications" :value="$chatPrivacy['notifications']"
+                                                        :options="[\App\Livewire\Chats\ChatsPage::FOLLOW_ACCOUNT => $followLabel((bool) $whatsappChat->account->notifies_messages), 'on' => __('On'), 'off' => __('Off')]" data-privacy-chat-notifications />
+                            </div>
+                        </div>
+
+                    <div class="flex justify-end">
+                        <x-button type="submit" :text="__('Save')" icon="check" loading="saveWhatsappPrivacy" data-chat-privacy-save />
+                    </div>
+                </form>
+            @endif
+        </div>
+    </x-modal>
+
+    <x-modal wire="showNewChat" :title="__('New WhatsApp chat')">
+        <form wire:submit="startWhatsappChat" class="flex flex-col gap-5" novalidate data-chat-new-form>
+            @if ($whatsappAccounts->count() > 1)
+                <x-select.native :label="__('From the number')" id="chat-new-account" wire:model="newChatAccountId" data-chat-new-account>
+                    @foreach ($whatsappAccounts as $account)
+                        <option value="{{ $account->friendly_id }}">{{ $account->nickname }}{{ filled($account->phone_number) ? ' · '.$account->phone_number : '' }}</option>
+                    @endforeach
+                </x-select.native>
+            @endif
+            @error('newChatAccountId') <p role="alert" class="text-xs text-danger">{{ $message }}</p> @enderror
+            <x-input wire:model="number" :label="__('Number')" :hint="__('In international format, such as +5511999990000.')"
+                     inputmode="tel" autocomplete="off" required data-chat-new-number />
+
+            <div class="flex justify-end gap-2">
+                <x-button type="button" :text="__('Cancel')" flat color="secondary" x-on:click="show = false" />
+                <x-button type="submit" :text="__('Open chat')" loading="startWhatsappChat" data-chat-new-submit />
+            </div>
+        </form>
+    </x-modal>
+
+    @if ($whatsappChat !== null)
+        <livewire:whatsapp.draft-assistant :chat-id="$whatsappChat->friendly_id" :key="'draft-assistant-'.$whatsappChat->friendly_id" />
+        <livewire:whatsapp.chat-content :chat-id="$whatsappChat->friendly_id" :key="'chat-content-'.$whatsappChat->friendly_id" />
+    @endif
+
+    @if ($groupAccount !== null)
+        <livewire:whatsapp.new-group :account-id="$groupAccount->friendly_id" :key="'new-group-'.$groupAccount->friendly_id" />
+    @endif
+
+
     <x-modal wire="showNickname" :title="__('Nickname')">
         <form wire:submit="saveNickname" class="flex flex-col gap-5" novalidate data-chat-nickname-form>
             <x-input :label="__('Nickname')" wire:model="nickname" maxlength="{{ \App\Models\ChatConversation::MAX_NICKNAME_LENGTH }}"
@@ -583,6 +809,9 @@
                     <option value="{{ $level }}">{{ __('Priority :level', ['level' => $level]) }}</option>
                 @endfor
             </x-select.native>
+            <p class="text-sm text-secondary-label">
+                <a href="{{ route('profile', ['tab' => \App\Livewire\Profile\ProfilePage::TAB_PREFERENCES]) }}#whatsapp-priority-colors" class="text-tint hover:underline" target="_blank" rel="noopener" data-chat-priority-colors-link>{{ __('Change the colors') }}</a>
+            </p>
             <div class="flex justify-end gap-2">
                 <x-button type="button" :text="__('Cancel')" flat color="secondary" x-on:click="show = false" />
                 <x-button type="submit" :text="__('Save')" icon="check" loading="savePriority" />

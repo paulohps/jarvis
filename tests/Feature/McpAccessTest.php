@@ -77,9 +77,9 @@ test('an access is refused what the user may not give', function (Closure $input
     'a name already used, whatever the case' => [fn () => ['name' => 'TAKEN', 'providers' => [ChatProvider::WHATSAPP], 'all_conversations' => true], 'name'],
 ]);
 
-test('without the chats module no access is created, but one can still be revoked', function () {
+test('without the chats and whatsapp modules no access is created, but one can still be revoked', function () {
     $access = McpAccess::factory()->for($this->owner)->create();
-    $this->owner->memberships()->sole()->modules()->detach(Module::idFor(Module::CHATS));
+    $this->owner->memberships()->sole()->modules()->detach([Module::idFor(Module::CHATS), Module::idFor(Module::WHATSAPP)]);
     $this->owner->forgetMemberships();
 
     expect(fn () => app(CreateMcpAccess::class)($this->owner, ['name' => 'x', 'providers' => [ChatProvider::WHATSAPP], 'all_conversations' => true]))
@@ -136,6 +136,8 @@ test('the AI agents tab creates an access and shows its token inside the install
 
     expect($token)->toBeString();
     $panel->assertSeeHtml('data-mcp-issued')
+        ->assertSeeHtml('data-mcp-install-client')
+        ->assertSeeHtml('data-mcp-install-for="cursor"')
         ->assertSee('claude mcp add --transport http --scope user jarvis '.url('/mcp')." --header &quot;Authorization: Bearer {$token}&quot;", false)
         ->assertSeeHtml('data-mcp-access="'.McpAccess::query()->sole()->friendly_id.'"')
         ->call('forgetToken')

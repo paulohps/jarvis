@@ -60,10 +60,10 @@ Invoices are web only. They have no API and no tab in the apps.
 
 - **Numbers.** Connect one or more numbers through the [Evolution API](https://github.com/EvolutionAPI/evolution-api), by QR code or pairing code. Each number can use its own proxy. Numbers belong to the user, not to the workspace.
 - **Contacts and groups.** Synced from the phone.
-- **Chat, like WhatsApp Web.**
+- **Chat, like WhatsApp Web, on the Chats screen** (the WhatsApp module alone opens it, for WhatsApp only).
   - Text, media (loaded on demand), stickers, locations, contacts and polls.
-  - Reactions, edits, deletes and replies.
-  - Groups, mentions, presence and read ticks.
+  - Reactions, edits, deletes, quoted replies, forwards, stars and message info.
+  - Groups, mentions, presence, read ticks, and the privacy and notifications of each number and chat.
 - **Scheduled messages**, sent once or on a schedule (daily, weekly, monthly or cron). Each one goes to one or more contacts or groups. The body is a template, an AI prompt, or a poll with 2–10 options. "Send now" is available on each one, and every delivery is kept in the history.
 - **AI help.** A draft assistant for replies, AI triage of the inbox, tags and priorities, reminders from a chat, and push notifications for new messages.
 - **Media.** Downloaded files are kept for `WHATSAPP_MEDIA_KEEP_DAYS` days, then removed by `whatsapp:prune-media`.
@@ -85,12 +85,13 @@ Invoices are web only. They have no API and no tab in the apps.
 
 ### Chats
 
-- **One inbox** for the user's WhatsApp numbers and Slack workspaces.
+- **One inbox** for the user's WhatsApp numbers and Slack workspaces. It is the only chat screen: `/whatsapp/chat` links (notifications, pushes) open the conversation there.
   - Pin, priority, nickname and tags on each conversation.
-  - Contacts are linked across channels.
+  - Contacts are linked across channels; the conversation menu switches to the same person on another channel.
   - Bulk actions, AI triage and AI drafts.
-- **From the composer:** scheduled messages (once or repeating), polls and forwards.
-- Each channel (WhatsApp, Slack) is switched on per workspace and per member.
+  - The conversation menu shows what works everywhere first, then what only that channel has (WhatsApp: contact or group info, starred messages, media, privacy).
+- **From the composer:** scheduled messages (once or repeating), polls, forwards, quoted replies where the channel has them, and on WhatsApp locations, contacts and stickers.
+- Slack is switched on per workspace and per member. WhatsApp comes with the WhatsApp module.
 
 ## Platform features
 

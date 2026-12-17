@@ -15,7 +15,7 @@ use Livewire\Attributes\On;
 use Livewire\Component;
 
 /**
- * The side panel of an open chat of the WhatsApp screen, as on WhatsApp
+ * The side panel of an open WhatsApp conversation of the chat screen, as on WhatsApp
  * Web: the contact's or group's details (ChatDetails), search in the chat,
  * its starred messages and its media gallery
  * (photos and videos, documents, links). Picking a message asks the chat
@@ -59,9 +59,9 @@ class ChatInfo extends Component
     public int $galleryLimit = self::GALLERY_PAGE;
 
     /**
-     * Whether the details offer the nickname, tags and priority the
-     * WhatsApp screen keeps; the inbox has its own (its tags are not the
-     * WhatsApp screen's), so it leaves them out.
+     * Whether the details offer the nickname, tags and priority kept on
+     * the WhatsApp chat; the chat screen has its own (its tags are not the
+     * WhatsApp chat's), so it leaves them out.
      */
     #[Locked]
     public bool $withChatTools = true;

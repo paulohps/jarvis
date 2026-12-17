@@ -109,7 +109,6 @@
                     </div>
                 @elseif ($provider->slug === \App\Models\ChatProvider::WHATSAPP && \Illuminate\Support\Facades\Route::has('whatsapp.accounts.connect'))
                     <div class="flex flex-wrap justify-end gap-2">
-                        <x-button :text="__('WhatsApp screen')" icon="chat-bubble-left-right" flat color="secondary" :href="route('whatsapp.chat')" data-whatsapp-screen />
                         <x-button :text="__('Manage numbers')" icon="device-phone-mobile" flat color="secondary" :href="route('whatsapp.accounts.index')" data-whatsapp-numbers />
                         <x-button :text="__('Connect a WhatsApp number')" icon="plus" :href="route('whatsapp.accounts.connect')" data-whatsapp-connect />
                     </div>
