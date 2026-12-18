@@ -21,6 +21,7 @@ use App\Actions\Whatsapp\SyncWhatsappChat;
 use App\Exceptions\EvolutionApiException;
 use App\Models\ChatConversation;
 use App\Models\ChatProvider;
+use App\Models\Reminder;
 use App\Models\User;
 use App\Models\WhatsappAccount;
 use App\Models\WhatsappChatMessage;
@@ -354,8 +355,9 @@ final class WhatsappChatProvider implements ChatProviderDriver
      * Asks the Evolution API for the chat's name and picture and its latest
      * messages (SyncWhatsappChat): the same whether or not `$olderThanId`
      * is given, as the API hands the history over by pages from the latest.
+     * Answers how many messages it brought in that were not kept yet.
      */
-    public function refresh(ChatConversation $conversation, ?string $olderThanId = null): void
+    public function refresh(ChatConversation $conversation, ?string $olderThanId = null): ?int
     {
         $target = $this->targetOf($conversation);
         $account = $target->account;
@@ -364,7 +366,8 @@ final class WhatsappChatProvider implements ChatProviderDriver
             throw new ChatProviderException($this->accountError($account));
         }
 
-        $this->guard(fn () => ($this->syncChat)($account->user, $target));
+        /** @var int|null */
+        return $this->guard(fn () => ($this->syncChat)($account->user, $target));
     }
 
     public function file(ChatConversation $conversation, string $messageId, string $fileId): ?ChatFileContents
@@ -435,6 +438,30 @@ final class WhatsappChatProvider implements ChatProviderDriver
      * (ApplyChatConversationsBulkAction), the WhatsApp screens are not told
      * of each chat.
      */
+    /**
+     * The chat's name with its number, as the WhatsApp screen's reminders
+     * named it.
+     */
+    public function reminderSubject(ChatConversation $conversation): string
+    {
+        $target = $this->targetOf($conversation);
+        $phone = $target->phoneNumber();
+
+        return $phone !== null && filled($target->name) ? "{$target->name} ({$phone})" : $target->displayName();
+    }
+
+    /**
+     * Lists the reminder on the chat too (`whatsapp_chat_reminders`), where
+     * the WhatsApp API and the apps read a chat's reminders.
+     */
+    public function reminderCreated(ChatConversation $conversation, Reminder $reminder, ?string $messageId): void
+    {
+        $target = $this->targetOf($conversation);
+        $row = $messageId === null ? null : $target->chatMessages()->where('friendly_id', $messageId)->first();
+
+        $target->reminders()->syncWithoutDetaching([$reminder->id => ['whatsapp_chat_message_id' => $row?->id]]);
+    }
+
     public function entryChanged(ChatConversation $conversation, array $changes): void
     {
         $target = $this->targetOf($conversation);

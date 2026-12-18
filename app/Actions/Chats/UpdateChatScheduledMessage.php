@@ -43,7 +43,7 @@ final readonly class UpdateChatScheduledMessage
     public function __invoke(User $actor, ChatScheduledMessage $scheduled, array $input): ChatScheduledMessage
     {
         $this->authorizeScheduled($actor, $scheduled);
-        $text = $scheduled->sendsPoll() ? [] : $this->validatedText($input);
+        $text = $scheduled->sendsPoll() ? [] : $this->validatedText($input, $scheduled->sendsFiles());
 
         if (! is_array($input['recurrence'] ?? null)) {
             throw ValidationException::withMessages(['recurrence.frequency' => __('validation.required', ['attribute' => __('recurrence')])]);

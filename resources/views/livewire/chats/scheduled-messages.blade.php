@@ -33,7 +33,7 @@
                 @php($next = $scheduledMessage->nextSendAt())
                 <x-ui.list-row wire:key="scheduled-{{ $scheduledMessage->friendly_id }}"
                                data-chat-scheduled="{{ $scheduledMessage->friendly_id }}"
-                               :title="$scheduledMessage->writesWithAi() ? '✨ '.\Illuminate\Support\Str::limit(\Illuminate\Support\Str::squish((string) $scheduledMessage->ai_prompt), 68) : \Illuminate\Support\Str::limit(\Illuminate\Support\Str::squish((string) $scheduledMessage->body), 70)"
+                               :title="match (true) { $scheduledMessage->writesWithAi() => '✨ '.\Illuminate\Support\Str::limit(\Illuminate\Support\Str::squish((string) $scheduledMessage->ai_prompt), 68), $scheduledMessage->sendsFiles() => '📎 '.\Illuminate\Support\Str::limit(\Illuminate\Support\Str::squish(filled($scheduledMessage->body) ? (string) $scheduledMessage->body : collect($scheduledMessage->files)->pluck('name')->implode(', ')), 68), default => \Illuminate\Support\Str::limit(\Illuminate\Support\Str::squish((string) $scheduledMessage->body), 70) }"
                                role="button" tabindex="0" class="cursor-pointer transition-colors hover:bg-fill focus:outline-none focus-visible:bg-fill"
                                x-on:click="$dispatch('chat-scheduled-edit', { scheduledId: '{{ $scheduledMessage->friendly_id }}' })"
                                x-on:keydown.enter="$dispatch('chat-scheduled-edit', { scheduledId: '{{ $scheduledMessage->friendly_id }}' })"

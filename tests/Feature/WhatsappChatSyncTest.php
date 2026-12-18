@@ -83,7 +83,7 @@ test('syncing a chat brings its name, picture, missing messages and ticks from W
         ->test(ChatsPage::class, ['conversationId' => $this->chat->conversation->friendly_id])
         ->call('syncConversation')
         ->assertSet('error', null)
-        ->assertSet('notice', 'Conversation synced.')
+        ->assertSet('notice', 'Conversation synced: 2 new messages.')
         ->assertSeeHtml('data-chat-picture');
 
     $receipts = WhatsappChatMessage::query()->orderBy('external_id')->pluck('receipt', 'external_id')->all();
@@ -100,7 +100,7 @@ test('syncing a group takes its subject and picture from the group', function ()
     Livewire::actingAs($this->owner)
         ->test(ChatsPage::class, ['conversationId' => $group->conversation->friendly_id])
         ->call('syncConversation')
-        ->assertSet('notice', 'Conversation synced.');
+        ->assertSet('notice', 'Conversation synced: nothing new.');
 
     expect($group->fresh()->only('name', 'picture_url'))->toBe(['name' => 'Família', 'picture_url' => 'https://pps.whatsapp.net/family.jpg']);
     Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), '/chat/fetchProfilePictureUrl/'));

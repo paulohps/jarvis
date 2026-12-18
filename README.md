@@ -90,7 +90,8 @@ Invoices are web only. They have no API and no tab in the apps.
   - Contacts are linked across channels; the conversation menu switches to the same person on another channel.
   - Bulk actions, AI triage and AI drafts.
   - The conversation menu shows what works everywhere first, then what only that channel has (WhatsApp: contact or group info, starred messages, media, privacy).
-- **From the composer:** scheduled messages (once or repeating), polls, forwards, quoted replies where the channel has them, and on WhatsApp locations, contacts and stickers.
+- **From the composer:** scheduled messages (once or repeating, with the files attached in the composer where the channel takes files), polls, forwards, quoted replies where the channel has them, and on WhatsApp locations, contacts and stickers.
+- A conversation lists its reminders and scheduled messages, including the WhatsApp messages scheduled on the messages screen, the API or the apps (one going once can be cancelled there). A reminder made from a WhatsApp conversation also shows on that chat in the apps.
 - Slack is switched on per workspace and per member. WhatsApp comes with the WhatsApp module.
 
 ## Platform features
@@ -364,7 +365,7 @@ AI agents (a scheduled agent, Claude, an IDE) can act as a user through Jarvis's
 - From the terminal: `php artisan jarvis:mcp-token you@example.com --name=flight-alerts` creates an access to every channel and conversation and prints its token; `--revoke` deletes it.
 - Tools (only for users with the chats module), seeing only what the access reaches:
   - `list-conversations`: finds conversations by name, nickname, linked contact or phone number.
-  - `send-message`: sends one text, as the user, to up to 10 conversations; reports what was sent and what failed.
+  - `send-message`: sends a text and/or up to 5 files (base64, up to 16 MB each; the text is their caption), as the user, to up to 10 conversations; reports what was sent and what failed. Files are never fetched from a URL.
 - In the inbox, a conversation's menu → **Instructions for AI agents** gives a prompt to paste into an agent: the server, the tool, the conversation id and how to format text on that channel (WhatsApp `*bold*`, `_italic_`, `~strike~`; Slack mrkdwn; links as full URLs), and which accesses reach it.
 - Every tool calls the same Actions as the screens and the API, so module and channel access rules apply unchanged. New features plug in as tools under `app/Mcp/Tools/<Area>/`.
 

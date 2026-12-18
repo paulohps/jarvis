@@ -19,7 +19,8 @@ use Illuminate\Validation\ValidationException;
  * `reminders` module is needed too) whose note says who it is about and
  * quotes every message in the order they were sent, linked to the
  * conversation (`chat_conversation_reminders`, with its latest message)
- * so the conversation lists it.
+ * so the conversation lists it, and where the provider lists a chat's
+ * reminders too (ChatProviderDriver::reminderCreated()).
  */
 final readonly class CreateChatReminder
 {
@@ -60,15 +61,17 @@ final readonly class CreateChatReminder
 
         usort($messages, fn (ChatMessageData $a, ChatMessageData $b): int => $a->sentAt <=> $b->sentAt);
 
-        return DB::transaction(function () use ($actor, $conversation, $messages, $input): Reminder {
+        return DB::transaction(function () use ($actor, $conversation, $driver, $messages, $input): Reminder {
             $reminder = ($this->createReminder)($actor, [
                 'title' => $input['title'] ?? null,
                 'due_at' => filled($input['due_at'] ?? null) ? $input['due_at'] : null,
-                'note' => $this->note($conversation, $messages),
+                'note' => $this->note($driver->reminderSubject($conversation), $conversation, $messages),
                 'workspace' => $input['workspace'] ?? null,
             ]);
+            $lastMessageId = $messages === [] ? null : $messages[array_key_last($messages)]->id;
 
-            $conversation->reminders()->attach($reminder->id, ['message_id' => $messages === [] ? null : $messages[array_key_last($messages)]->id]);
+            $conversation->reminders()->attach($reminder->id, ['message_id' => $lastMessageId]);
+            $driver->reminderCreated($conversation, $reminder, $lastMessageId);
 
             return $reminder;
         });
@@ -77,9 +80,9 @@ final readonly class CreateChatReminder
     /**
      * @param  list<ChatMessageData>  $messages
      */
-    private function note(ChatConversation $conversation, array $messages): string
+    private function note(string $who, ChatConversation $conversation, array $messages): string
     {
-        $lines = [__(':channel: :who', ['channel' => $conversation->provider->name, 'who' => $conversation->displayName()])];
+        $lines = [__(':channel: :who', ['channel' => $conversation->provider->name, 'who' => $who])];
 
         foreach ($messages as $message) {
             $who = $message->fromMe ? null : $message->senderName;

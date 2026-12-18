@@ -9,7 +9,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Cancels a scheduled message that was not sent yet, or that repeats:
- * its recurrence stops.
+ * its recurrence stops and its files are deleted.
  */
 final readonly class CancelChatScheduledMessage
 {
@@ -25,6 +25,7 @@ final readonly class CancelChatScheduledMessage
 
         $scheduled->forceFill(['cancelled_at' => now()])->save();
         $scheduled->recurrence?->update(['is_paused' => true]);
+        $scheduled->forgetFiles();
 
         return $scheduled;
     }

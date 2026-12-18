@@ -55,7 +55,7 @@ use Illuminate\Support\Carbon;
  * @property int $unread_count
  * @property bool $marked_unread
  * @property Carbon|null $last_message_at
- * @property array{text: string|null, from_me: bool, sender: string|null, kind: string}|null $last_message
+ * @property array{text: string|null, from_me: bool, sender: string|null, kind: string, icon?: string|null}|null $last_message the latest message as the list shows it; `icon` (a WhatsApp message's kind, e.g. `photo`) is the web list's only
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read User $user

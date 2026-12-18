@@ -440,12 +440,24 @@ class ChatsPage extends Component
     }
 
     /**
+     * The latest reminders about the conversation: the ones created here
+     * and, on WhatsApp, the ones the apps created on the chat.
+     *
      * @return Collection<int, Reminder>
      */
     #[Computed]
     public function conversationReminders(): Collection
     {
-        return $this->conversation?->reminders()->with('occurrences')->latest('reminders.id')->limit(5)->get() ?? new Collection;
+        $reminders = $this->conversation?->reminders()->with('occurrences')->latest('reminders.id')->limit(5)->get() ?? new Collection;
+
+        if ($this->whatsappChat !== null) {
+            $reminders = $reminders->merge($this->whatsappChat->reminders()->with('occurrences')->latest('reminders.id')->limit(5)->get())
+                ->sortByDesc('id')
+                ->take(5)
+                ->values();
+        }
+
+        return $reminders;
     }
 
     /**
@@ -606,7 +618,7 @@ class ChatsPage extends Component
         $this->reset('text', 'attachments', 'threadText', 'notice', 'error', 'selected', 'draft', 'showInfo', 'showAgentPrompt', 'replyToId', 'draftMessageId');
         $this->resetRecurrence($this->scheduleRecurrence);
         $this->resetRecurrence($this->pollRecurrence);
-        unset($this->conversation, $this->capabilities, $this->messages, $this->thread, $this->whatsappChat, $this->agentPrompt, $this->agentAccesses, $this->whatsappMessages, $this->replyTo, $this->contactConversations, $this->draftedMessages);
+        unset($this->conversation, $this->capabilities, $this->messages, $this->thread, $this->whatsappChat, $this->agentPrompt, $this->agentAccesses, $this->whatsappMessages, $this->whatsappScheduled, $this->replyTo, $this->contactConversations, $this->draftedMessages);
 
         if ($this->conversation !== null && $this->conversation->isUnread()) {
             $this->markRead($this->conversation);
@@ -1153,8 +1165,10 @@ class ChatsPage extends Component
     }
 
     /**
-     * Schedules the text, or the AI's writing from the prompt, once or
-     * repeating (ScheduleChatMessage).
+     * Schedules the text, with the files attached in the composer, or the
+     * AI's writing from the prompt, once or repeating
+     * (ScheduleChatMessage). The files are kept on the private disk until
+     * they go (ChatScheduledMessage::storeFile()).
      */
     public function schedule(ScheduleChatMessage $scheduleMessage): void
     {
@@ -1163,16 +1177,23 @@ class ChatsPage extends Component
         }
 
         $this->resetValidation();
+        $withFiles = ! $this->scheduleWithAi && $this->attachments !== [];
 
         $this->validate(
-            [$this->scheduleWithAi ? 'schedulePrompt' : 'scheduleBody' => ['required', 'string']],
+            [$this->scheduleWithAi ? 'schedulePrompt' : 'scheduleBody' => [$withFiles ? 'nullable' : 'required', 'string']],
             attributes: ['schedulePrompt' => __('prompt'), 'scheduleBody' => __('message')],
         );
+
+        $files = $withFiles
+            ? array_map(fn (TemporaryUploadedFile $file): array => ChatScheduledMessage::storeFile($this->user(), $file), $this->attachments)
+            : [];
+        $scheduled = null;
 
         try {
             $scheduled = $this->guard(fn () => $scheduleMessage($this->user(), $this->conversation, [
                 'body' => $this->scheduleWithAi ? null : $this->scheduleBody,
                 'ai_prompt' => $this->scheduleWithAi ? $this->schedulePrompt : null,
+                'files' => $files,
                 'recurrence' => $this->scheduleRecurrence->data(),
             ]));
         } catch (AiProviderNotConfigured) {
@@ -1185,6 +1206,7 @@ class ChatsPage extends Component
             foreach ($exception->errors() as $field => $messages) {
                 $errors[match (true) {
                     str_starts_with($field, 'recurrence.') => 'scheduleRecurrence.'.substr($field, strlen('recurrence.')),
+                    str_starts_with($field, 'files') => 'scheduleFiles',
                     $field === 'ai_prompt' => 'schedulePrompt',
                     $field === 'body' => $this->scheduleWithAi ? 'schedulePrompt' : 'scheduleBody',
                     default => $field,
@@ -1192,10 +1214,14 @@ class ChatsPage extends Component
             }
 
             throw ValidationException::withMessages($errors);
+        } finally {
+            if ($scheduled === null) {
+                ChatScheduledMessage::deleteFiles($files);
+            }
         }
 
         if ($scheduled !== null) {
-            $this->reset(['showSchedule', 'scheduleBody', 'scheduleWithAi', 'schedulePrompt', ...($this->scheduleWithAi ? [] : ['text'])]);
+            $this->reset(['showSchedule', 'scheduleBody', 'scheduleWithAi', 'schedulePrompt', ...($this->scheduleWithAi ? [] : ['text', 'attachments'])]);
             $this->resetRecurrence($this->scheduleRecurrence);
             $this->notice = __('Message scheduled.');
             unset($this->scheduled);
@@ -1330,8 +1356,18 @@ class ChatsPage extends Component
             return;
         }
 
-        if ($this->guard(fn () => $sync($this->user(), $this->conversation)) !== null) {
-            $this->notice = __('Conversation synced.');
+        $synced = false;
+        $count = $this->guard(function () use ($sync, &$synced): ?int {
+            $count = $sync($this->user(), $this->conversation);
+            $synced = true;
+
+            return $count;
+        });
+
+        if ($synced) {
+            $this->notice = $count === null
+                ? __('Conversation synced.')
+                : trans_choice('{0} Conversation synced: nothing new.|{1} Conversation synced: 1 new message.|[2,*] Conversation synced: :count new messages.', $count, ['count' => $count]);
         }
 
         $this->refreshConversation();

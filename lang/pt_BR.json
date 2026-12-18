@@ -1828,5 +1828,12 @@
     "Pick one of your WhatsApp numbers.": "Escolha um dos seus números de WhatsApp.",
     "The message it answers is no longer in the conversation.": "A mensagem respondida não está mais na conversa.",
     "This channel does not quote messages.": "Este canal não responde citando mensagens.",
-    "Your WhatsApp conversations with the other channels, full screen.": "Suas conversas do WhatsApp junto com os outros canais, em tela cheia."
+    "Your WhatsApp conversations with the other channels, full screen.": "Suas conversas do WhatsApp junto com os outros canais, em tela cheia.",
+    "{0} Conversation synced: nothing new.|{1} Conversation synced: 1 new message.|[2,*] Conversation synced: :count new messages.": "{0} Conversa sincronizada: nada novo.|{1} Conversa sincronizada: 1 mensagem nova.|[2,*] Conversa sincronizada: :count mensagens novas.",
+    "Files go with a message you write, not with one the AI writes or a poll.": "Arquivos vão com uma mensagem escrita por você, não com uma escrita pela IA nem com uma enquete.",
+    "A file of this message is no longer kept.": "Um arquivo desta mensagem não está mais guardado.",
+    "Caption (optional)": "Legenda (opcional)",
+    "{1} This file goes with it:|[2,*] These :count files go with it:": "{1} Este arquivo vai junto:|[2,*] Estes :count arquivos vão junto:",
+    "To schedule a file, attach it in the message field first.": "Para agendar um arquivo, anexe-o primeiro no campo da mensagem.",
+    "Files": "Arquivos"
 }

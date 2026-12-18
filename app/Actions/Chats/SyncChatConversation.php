@@ -12,7 +12,8 @@ use Illuminate\Auth\Access\AuthorizationException;
  * "Sync this conversation": brings its name, picture and latest messages
  * in line with the provider, or loads the messages before `$olderThanId`
  * (the oldest shown) when the provider keeps history
- * (ChatCapabilities::history).
+ * (ChatCapabilities::history). Answers how many new messages came from the
+ * provider, or null when it does not count them (Slack).
  */
 final readonly class SyncChatConversation
 {
@@ -24,7 +25,7 @@ final readonly class SyncChatConversation
      * @throws AuthorizationException
      * @throws ChatProviderException
      */
-    public function __invoke(User $actor, ChatConversation $conversation, ?string $olderThanId = null): ChatConversation
+    public function __invoke(User $actor, ChatConversation $conversation, ?string $olderThanId = null): ?int
     {
         $this->authorizeConversation($actor, $conversation);
 
@@ -34,8 +35,6 @@ final readonly class SyncChatConversation
             throw new ChatProviderException(__('This channel keeps no older messages.'));
         }
 
-        $driver->refresh($conversation, $olderThanId);
-
-        return $conversation->refresh();
+        return $driver->refresh($conversation, $olderThanId);
     }
 }

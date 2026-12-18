@@ -33,6 +33,8 @@ Every agent calls with the token of an `McpAccess` (`mcp_accesses`: user, its ow
 `CreateMcpAccess` / `UpdateMcpAccess` (validation in `ValidatesMcpAccess`, chats module required) and `RevokeMcpAccess` (deletes the token; the access cascades; works without the module) are shared by the profile's **AI agents** tab (`Profile\AgentAccesses`) and `php artisan jarvis:mcp-token {email} --name=` (an access to everything; `--revoke` deletes it). The token shows once. Deactivating the user deletes it with every other token, and the access with it.
 
 ## Install instructions and the conversation prompt
+`send-message` takes files as base64 (`files: [{name, content_base64, mime_type?}]`, up to `MAX_FILES`, `MAX_FILE_BYTES` each), written once to temporary files for every conversation and deleted in `finally`; the type comes from `finfo` when not given. Never fetch a file from a URL an agent gives (it would let an agent make the server request any address).
+
 `McpClientGuide` holds the per-client snippets the AI agents tab shows (Claude Code, Claude Desktop connector, Cursor, VS Code, Codex, Gemini CLI, Windsurf), taken from each client's docs; check them there before changing one. `ConversationAgentPrompt` writes, for one conversation, the prompt an agent needs (server, `send-message`, the id, the channel's formatting from `ChatCapabilities::$formatting`); the inbox shows it from the conversation menu. Slack links go as bare URLs because `SlackMessageFormat::outgoing()` escapes `<` and `>`.
 
 ## Tests

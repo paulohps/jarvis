@@ -1650,5 +1650,12 @@
     "Pick one of your WhatsApp numbers.": "Pick one of your WhatsApp numbers.",
     "The message it answers is no longer in the conversation.": "The message it answers is no longer in the conversation.",
     "This channel does not quote messages.": "This channel does not quote messages.",
-    "Your WhatsApp conversations with the other channels, full screen.": "Your WhatsApp conversations with the other channels, full screen."
+    "Your WhatsApp conversations with the other channels, full screen.": "Your WhatsApp conversations with the other channels, full screen.",
+    "{0} Conversation synced: nothing new.|{1} Conversation synced: 1 new message.|[2,*] Conversation synced: :count new messages.": "{0} Conversation synced: nothing new.|{1} Conversation synced: 1 new message.|[2,*] Conversation synced: :count new messages.",
+    "Files go with a message you write, not with one the AI writes or a poll.": "Files go with a message you write, not with one the AI writes or a poll.",
+    "A file of this message is no longer kept.": "A file of this message is no longer kept.",
+    "Caption (optional)": "Caption (optional)",
+    "{1} This file goes with it:|[2,*] These :count files go with it:": "{1} This file goes with it:|[2,*] These :count files go with it:",
+    "To schedule a file, attach it in the message field first.": "To schedule a file, attach it in the message field first.",
+    "Files": "Files"
 }

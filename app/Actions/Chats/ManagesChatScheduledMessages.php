@@ -41,7 +41,8 @@ trait ManagesChatScheduledMessages
     /**
      * The text of the message: `body`, or `ai_prompt` when given (then the
      * body is dropped), trimmed and checked; the prompt needs an AI set up
-     * for the chat replies.
+     * for the chat replies. A message with files may have no text (their
+     * caption) and is not written by the AI.
      *
      * @param  array<string, mixed>  $input
      * @return array{body: string|null, ai_prompt: string|null}
@@ -49,8 +50,12 @@ trait ManagesChatScheduledMessages
      * @throws AiProviderNotConfigured
      * @throws ValidationException
      */
-    private function validatedText(array $input): array
+    private function validatedText(array $input, bool $withFiles = false): array
     {
+        if ($withFiles && is_string($input['ai_prompt'] ?? null) && filled($input['ai_prompt'])) {
+            throw ValidationException::withMessages(['ai_prompt' => __('Files go with a message you write, not with one the AI writes or a poll.')]);
+        }
+
         $aiPrompt = is_string($input['ai_prompt'] ?? null) && filled($input['ai_prompt']) ? mb_trim($input['ai_prompt']) : null;
 
         /** @var array{body: string|null, ai_prompt: string|null} $validated */
@@ -60,7 +65,7 @@ trait ManagesChatScheduledMessages
                 'ai_prompt' => $aiPrompt,
             ],
             [
-                'body' => [$aiPrompt === null ? 'required' : 'nullable', 'string', 'max:'.ChatScheduledMessage::MAX_BODY_LENGTH],
+                'body' => [$aiPrompt === null && ! $withFiles ? 'required' : 'nullable', 'string', 'max:'.ChatScheduledMessage::MAX_BODY_LENGTH],
                 'ai_prompt' => ['nullable', 'string', 'max:'.ChatScheduledMessage::MAX_AI_PROMPT_LENGTH],
             ],
             attributes: ['body' => __('message'), 'ai_prompt' => __('prompt')],
