@@ -32,6 +32,7 @@ class ChatScheduledMessageResource extends JsonResource
                 'options' => $scheduled->poll['options'],
                 'multiple' => $scheduled->poll['selectable_count'] !== 1,
             ],
+            'files' => array_map(fn (array $file): array => ['name' => $file['name'], 'mime' => $file['mime']], $scheduled->files ?? []),
             'thread_id' => $scheduled->thread_id,
             'frequency' => $scheduled->recurrence?->frequency->slug ?? RecurrenceFrequency::ONCE,
             'send_at' => $scheduled->nextSendAt()?->toIso8601String(),

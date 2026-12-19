@@ -3,6 +3,7 @@
 namespace App\Services\Chats;
 
 use App\Models\ChatConversation;
+use App\Models\Reminder;
 use App\Models\User;
 use Illuminate\Support\Collection;
 
@@ -99,11 +100,13 @@ interface ChatProviderDriver
     /**
      * Brings the conversation in line with the provider: its name and
      * picture, and the latest messages (or older ones, when
-     * `$olderThanId` is given).
+     * `$olderThanId` is given). Answers how many messages it brought in
+     * that were not kept yet, or null when the provider does not count
+     * them.
      *
      * @throws ChatProviderException
      */
-    public function refresh(ChatConversation $conversation, ?string $olderThanId = null): void;
+    public function refresh(ChatConversation $conversation, ?string $olderThanId = null): ?int;
 
     /**
      * The file of a message, as a response to stream, or null when the
@@ -125,6 +128,21 @@ interface ChatProviderDriver
      * The conversation on the provider itself.
      */
     public function externalUrl(ChatConversation $conversation): ?string;
+
+    /**
+     * Who the conversation is with, as the note of a reminder about it
+     * names them (CreateChatReminder): its name, and what tells it apart
+     * on the provider (a WhatsApp number).
+     */
+    public function reminderSubject(ChatConversation $conversation): string;
+
+    /**
+     * A reminder was just created from the conversation, about the message
+     * `$messageId` when given (CreateChatReminder). A provider whose own
+     * screens and API list a chat's reminders (WhatsApp) links it there
+     * too; the others do nothing.
+     */
+    public function reminderCreated(ChatConversation $conversation, Reminder $reminder, ?string $messageId): void;
 
     /**
      * Called before the user's own state of the entry changes (`$changes`

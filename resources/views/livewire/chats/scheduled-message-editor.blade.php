@@ -106,6 +106,15 @@
                                 @endforeach
                             </ul>
                         </div>
+                    @elseif ($scheduledMessage->sendsFiles())
+                        <ul class="flex flex-wrap gap-2 text-sm" data-chat-scheduled-edit-files>
+                            @foreach ($scheduledMessage->files as $file)
+                                <li class="flex max-w-full items-center gap-1 rounded-control bg-fill px-2 py-1 text-label">
+                                    <x-icon name="paper-clip" class="size-4 shrink-0" aria-hidden="true" />
+                                    <span class="truncate">{{ $file['name'] }}</span>
+                                </li>
+                            @endforeach
+                        </ul>
                     @else
                         <x-toggle wire:model.live="withAi" :label="__('Written by the AI when it goes out')" data-chat-scheduled-edit-ai />
                     @endif
@@ -116,7 +125,7 @@
                                     :hint="__('At each sending the AI writes a new message in your style, reading the latest messages of the conversation.')"
                                     data-chat-scheduled-edit-prompt />
                     @else
-                        <x-textarea :label="__('Message')" wire:model="body" rows="4" maxlength="{{ \App\Models\ChatScheduledMessage::MAX_BODY_LENGTH }}" data-chat-scheduled-edit-body />
+                        <x-textarea :label="$scheduledMessage->sendsFiles() ? __('Caption (optional)') : __('Message')" wire:model="body" rows="4" maxlength="{{ \App\Models\ChatScheduledMessage::MAX_BODY_LENGTH }}" data-chat-scheduled-edit-body />
                     @endif
 
                     <x-ui.recurrence-picker :form="$recurrence" />

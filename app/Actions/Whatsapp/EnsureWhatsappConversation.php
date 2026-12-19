@@ -68,10 +68,11 @@ final readonly class EnsureWhatsappConversation
     }
 
     /**
-     * What the list shows of the latest message, as the WhatsApp screen
-     * sums it up: its text, or the kind of thing it is.
+     * What the list shows of the latest message, as the WhatsApp message
+     * sums itself up: its text, or the kind of thing it is, with that
+     * kind's icon.
      *
-     * @return array{text: string|null, from_me: bool, sender: string|null, kind: string}|null
+     * @return array{text: string|null, from_me: bool, sender: string|null, kind: string, icon: string|null}|null
      */
     private function lastMessage(WhatsappTarget $target): ?array
     {
@@ -88,6 +89,7 @@ final readonly class EnsureWhatsappConversation
             'from_me' => $message->from_me,
             'sender' => $message->from_me ? null : ($target->isGroup() ? $message->senderLabel() : null),
             'kind' => $message->mediaKind() ?? 'text',
+            'icon' => $summary['icon'],
         ];
     }
 }

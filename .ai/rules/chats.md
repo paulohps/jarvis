@@ -28,7 +28,7 @@ Everything provider-specific goes through `App\Services\Chats\ChatProviderDriver
 `ChatCapabilities` (per conversation: `driver->capabilities($conversation)`) decides what the UI offers and what Actions accept: `send`, `files`, `threads`, `reactions`/`reactionEmojis`, `editMessages`, `deleteMessages`, `mentions`, `markRead`, `polls`, `formatting`… A read-only conversation uses `->readOnly()`. Actions re-check the flag (`SendChatMessage` prohibits `files`/`thread_id`, `SendChatPoll` refuses without `polls`). Features Jarvis adds itself (pin, priority, nickname, tags, contacts, reminders, schedules, AI draft) need no flag.
 
 ## ChatConversation is the list entry, conversable is the provider row
-`chat_conversations.conversable` is the provider's own row (`whatsapp_target`, `slack_conversation` in the morph map). `name`, `picture_url`, `unread_count`, `last_message*` are copied there by the provider. A WhatsApp entry is a mirror of its `WhatsappTarget` (`WhatsappTargetObserver`). Writing a mirrored column straight on the entry is overwritten at the next target save.
+`chat_conversations.conversable` is the provider's own row (`whatsapp_target`, `slack_conversation` in the morph map). `name`, `picture_url`, `unread_count`, `last_message*` are copied there by the provider. `last_message.icon` (the WhatsApp message's kind, e.g. `photo`) is for the web list only: `ChatConversationResource` leaves it out. A WhatsApp entry is a mirror of its `WhatsappTarget` (`WhatsappTargetObserver`). Writing a mirrored column straight on the entry is overwritten at the next target save.
 
 ## User state changes go through the provider first
 Pin, archive, mute, unread mark, nickname and priority go through `ChangesChatConversation::change()`: `driver->entryChanged()` first (WhatsApp writes the target and tells the phone, and may throw), then the entry. Slack does nothing there. Never `forceFill()` these columns on the entry in a new Action. Example: `app/Actions/Chats/PinChatConversation.php`.
@@ -45,11 +45,17 @@ Every Action starts with `authorizeConversation($actor, $conversation)`: `chats`
 ## A sending is recorded once per slot, never retried
 `SendChatScheduledMessage` skips cancelled, already done (once) or already delivered slots (`deliveries()->where('slot_at', $slot)`). Every outcome becomes a `ChatScheduledDelivery` (sent/failed with the error). It sends as the owner through `SendChatMessage`/`SendChatPoll`, so a provider switched off since is refused and recorded as failed, not thrown.
 
-## Scheduled body: text, AI prompt, poll or files, exclusive
-`body` XOR `ai_prompt` (AI writes at each sending via `ChatReplyAgent::writeScheduled()`, needs `AiRoute::for('chat_reply')`, else `AiProviderNotConfigured`). `poll` cannot combine with `ai_prompt` or files, and its question is stored as `body`. Files are never taken from input: callers store them first with `ChatScheduledMessage::storeFile()` (private disk, `chats/scheduled/{user}`), and `forgetFiles()` deletes them when a once-message is done or cancelled.
+## Scheduled body: text, AI prompt, poll or files
+`body` XOR `ai_prompt` (AI writes at each sending via `ChatReplyAgent::writeScheduled()`, needs `AiRoute::for('chat_reply')`, else `AiProviderNotConfigured`). `poll` cannot combine with `ai_prompt` or files, and its question is stored as `body`. `files` go with a typed body (then optional, their caption), never with `ai_prompt` or `poll`, and only where `capabilities->files`. Uploads are never taken as input: callers store them first with `ChatScheduledMessage::storeFile()` (the `filesystems.private` disk, a bucket in production, under `chats/scheduled/{user}`) and pass what it returns, deleting it with `ChatScheduledMessage::deleteFiles()` if scheduling fails. `SendChatScheduledMessage` copies them to temporary files for the driver; `forgetFiles()` deletes them once a message going once is sent or failed, or when one is cancelled. The chat screen schedules the composer's attachments.
 
-## Forwards are scheduled copies
-`ScheduleChatForward` (max 5 conversations, any provider) fetches the files now through the source driver and stores one copy per target conversation, then calls `ScheduleChatMessage` with `forwarded_from_id`. Providers are not told it is a forward. A failure in the transaction deletes the stored copies. API: `POST chats/conversations/{c}/messages/{m}/forward`.
+## WhatsApp messages scheduled elsewhere show in the conversation
+The WhatsApp messages screen, the `whatsapp/*` API and the apps schedule `WhatsappMessage`s (one or more chats each), not `ChatScheduledMessage`s. The chat screen lists the ones of the open chat (`whatsappScheduled` in the WhatsApp concern) next to its own, and cancels one going once (`CancelWhatsappMessage`, which stops it for every chat it targets); a repeating one is changed on the messages screen.
+
+## Reminders reach the provider's own list
+`CreateChatReminder` names who it is about with `driver->reminderSubject()` (WhatsApp adds the number) and, after linking the reminder to the conversation, calls `driver->reminderCreated()`: WhatsApp also links it to the target (`whatsapp_chat_reminders`), which the `whatsapp/*` API and the apps read. The conversation lists both its own and the target's reminders.
+
+## Syncing says what came in
+`driver->refresh()` answers how many messages it brought in that were not kept yet (WhatsApp), or null when the provider does not count them (Slack); `SyncChatConversation` returns that count and the screen words its notice after it.
 
 ## Realtime: two event names reach the inbox
 Slack broadcasts `ChatConversationUpdated` (`.chat.conversation.updated`, queue `chats`). WhatsApp keeps broadcasting `WhatsappChatUpdated` (`.whatsapp.chat.updated`, queue `whatsapp`), which `ChatsPage::whatsappChatUpdated()` maps to the entry. Others: `.chat.account.synced`, `.chat.conversations.triaged`, `.whatsapp.chats.triaged`. All go on the user's private channel `NotificationCreated::channelFor($userId)`.

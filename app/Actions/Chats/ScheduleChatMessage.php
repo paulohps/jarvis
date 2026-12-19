@@ -26,8 +26,11 @@ use Illuminate\Validation\ValidationException;
  * from it (SendChatScheduledMessage), which needs an AI set up for the chat
  * replies. Or, with `poll` (`question`, `options`, `multiple`; the rules
  * of SendWhatsappChatContent::pollOf(), errors under `poll.*`), that poll,
- * where the provider has polls; its question is kept as the body. Refused
- * when the provider cannot send to the conversation.
+ * where the provider has polls; its question is kept as the body. With
+ * `files` (up to SendChatMessage::MAX_FILES, each already kept by
+ * ChatScheduledMessage::storeFile(); never with the AI or a poll), they go
+ * with the text, which may then be empty, where the provider takes files.
+ * Refused when the provider cannot send to the conversation.
  *
  * Errors come under the input's keys (`recurrence.starts_at`…).
  */
@@ -41,7 +44,7 @@ final readonly class ScheduleChatMessage
     ) {}
 
     /**
-     * @param  array{body?: mixed, ai_prompt?: mixed, poll?: mixed, thread_id?: mixed, send_at?: mixed, recurrence?: mixed}  $input
+     * @param  array{body?: mixed, ai_prompt?: mixed, poll?: mixed, files?: list<array{path: string, name: string, mime: string|null}>|null, thread_id?: mixed, send_at?: mixed, recurrence?: mixed}  $input
      *
      * @throws AuthorizationException
      * @throws AiProviderNotConfigured
@@ -60,24 +63,40 @@ final readonly class ScheduleChatMessage
         $aiPrompt = is_string($input['ai_prompt'] ?? null) && filled($input['ai_prompt']) ? mb_trim($input['ai_prompt']) : null;
         $sendAt = $input['send_at'] ?? null;
         $poll = $this->poll($input['poll'] ?? null, $capabilities->polls, $aiPrompt !== null);
+        $files = $input['files'] ?? [];
 
-        /** @var array{body: string|null, ai_prompt: string|null, thread_id: string|null, send_at: string|null} $validated */
+        /** @var array{body: string|null, ai_prompt: string|null, files: list<array{path: string, name: string, mime: string|null}>, thread_id: string|null, send_at: string|null} $validated */
         $validated = Validator::make(
             [
                 'body' => $poll !== null ? $poll['name'] : ($aiPrompt === null && is_string($input['body'] ?? null) && filled($input['body']) ? mb_trim($input['body']) : null),
                 'ai_prompt' => $aiPrompt,
+                'files' => $files,
                 'thread_id' => $input['thread_id'] ?? null,
                 'send_at' => is_string($sendAt) ? str_replace('T', ' ', mb_substr($sendAt, 0, 16)) : $sendAt,
                 'recurrence' => $input['recurrence'] ?? null,
             ],
             [
-                'body' => [$aiPrompt === null ? 'required' : 'nullable', 'string', 'max:'.ChatScheduledMessage::MAX_BODY_LENGTH],
+                'body' => [$aiPrompt === null && $files === [] ? 'required' : 'nullable', 'string', 'max:'.ChatScheduledMessage::MAX_BODY_LENGTH],
                 'ai_prompt' => ['nullable', 'string', 'max:'.ChatScheduledMessage::MAX_AI_PROMPT_LENGTH],
+                'files' => ['array', 'max:'.SendChatMessage::MAX_FILES, match (true) {
+                    $files === [] => 'nullable',
+                    ! $capabilities->files => 'prohibited',
+                    $aiPrompt !== null || $poll !== null => 'prohibited',
+                    default => 'nullable',
+                }],
+                'files.*.path' => ['required', 'string'],
+                'files.*.name' => ['required', 'string', 'max:255'],
+                'files.*.mime' => ['nullable', 'string', 'max:255'],
                 'thread_id' => ['nullable', 'string', $capabilities->threads ? 'nullable' : 'prohibited'],
                 'recurrence' => ['nullable', 'array'],
                 'send_at' => [isset($input['recurrence']) ? 'nullable' : 'required', 'date_format:Y-m-d H:i'],
             ],
-            attributes: ['body' => __('message'), 'ai_prompt' => __('prompt'), 'send_at' => __('date and time')],
+            [
+                'files.prohibited' => $capabilities->files
+                    ? __('Files go with a message you write, not with one the AI writes or a poll.')
+                    : __('This channel does not take files.'),
+            ],
+            attributes: ['body' => __('message'), 'ai_prompt' => __('prompt'), 'files' => __('files'), 'send_at' => __('date and time')],
         )->validate();
 
         if ($aiPrompt !== null && AiRoute::for(AiPurpose::CHAT_REPLY) === null) {
@@ -94,6 +113,7 @@ final readonly class ScheduleChatMessage
                 'body' => $validated['body'],
                 'ai_prompt' => $validated['ai_prompt'],
                 'poll' => $poll,
+                'files' => $validated['files'] === [] ? null : $validated['files'],
                 'thread_id' => $validated['thread_id'],
             ]);
             $scheduled->setRelation('user', $actor);

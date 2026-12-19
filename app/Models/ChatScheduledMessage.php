@@ -10,6 +10,7 @@ use App\Models\Contracts\Schedulable;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Database\Factories\ChatScheduledMessageFactory;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
@@ -18,15 +19,21 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use RuntimeException;
 
 /**
  * A text the user asked to send to a conversation later, whatever its
  * provider: once or repeating, as its recurrence says (US-12.1), the text
  * written by the user or, from `ai_prompt`, by the AI at each sending
  * (SendChatScheduledSlot), or a poll (`poll`, on the channels that have
- * polls; the body is then its question). Each sending is kept
- * (ChatScheduledDelivery).
+ * polls; the body is then its question). It may carry files (`files`, on
+ * the channels that take them; the body is then their caption), kept on
+ * the private disk (storeFile()) until it goes for the last time or is
+ * cancelled (forgetFiles()). Each sending is kept (ChatScheduledDelivery).
  * Listed in the conversation and on the scheduled messages screen until
  * done, cancelled there.
  *
@@ -40,6 +47,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $body the text, unless the AI writes it
  * @property string|null $ai_prompt what the AI is asked to write at each sending
  * @property array{name: string, options: list<string>, selectable_count: int}|null $poll a poll sent instead of the text
+ * @property list<array{path: string, name: string, mime: string|null}>|null $files sent with the text, on the private disk
  * @property string|null $thread_id
  * @property Carbon|null $send_at only on the ones without a recurrence
  * @property Carbon|null $sent_at
@@ -53,7 +61,7 @@ use Illuminate\Support\Carbon;
  * @property-read User $user
  * @property-read Collection<int, ChatScheduledDelivery> $deliveries
  */
-#[Fillable(['chat_conversation_id', 'user_id', 'body', 'ai_prompt', 'poll', 'thread_id', 'send_at', 'sent_at', 'cancelled_at', 'failed_at', 'error', 'paused_until'])]
+#[Fillable(['chat_conversation_id', 'user_id', 'body', 'ai_prompt', 'poll', 'files', 'thread_id', 'send_at', 'sent_at', 'cancelled_at', 'failed_at', 'error', 'paused_until'])]
 class ChatScheduledMessage extends Model implements Schedulable
 {
     /** @use HasFactory<ChatScheduledMessageFactory> */
@@ -62,6 +70,9 @@ class ChatScheduledMessage extends Model implements Schedulable
     public const int MAX_BODY_LENGTH = 4000;
 
     public const int MAX_AI_PROMPT_LENGTH = 2000;
+
+    /** Where the files to send live on the private disk, one folder per user. */
+    public const string FILES_DIRECTORY = 'chats/scheduled';
 
     public static function idPrefix(): string
     {
@@ -79,6 +90,7 @@ class ChatScheduledMessage extends Model implements Schedulable
             'cancelled_at' => 'datetime',
             'failed_at' => 'datetime',
             'poll' => 'array',
+            'files' => 'array',
             'paused_until' => 'datetime',
         ];
     }
@@ -116,6 +128,67 @@ class ChatScheduledMessage extends Model implements Schedulable
     public function sendsPoll(): bool
     {
         return $this->poll !== null;
+    }
+
+    /**
+     * Whether it sends files.
+     */
+    public function sendsFiles(): bool
+    {
+        return $this->files !== null && $this->files !== [];
+    }
+
+    /**
+     * Keeps a file the user is scheduling, on the private disk, before the
+     * message is saved (ScheduleChatMessage takes what this returns).
+     *
+     * @return array{path: string, name: string, mime: string|null}
+     */
+    public static function storeFile(User $user, UploadedFile $file): array
+    {
+        $mime = $file->getMimeType();
+        $extension = $file->guessExtension() ?? $file->getClientOriginalExtension();
+        $name = Str::random(40).($extension !== '' ? ".{$extension}" : '');
+        $path = self::disk()->putFileAs(self::FILES_DIRECTORY.'/'.$user->friendly_id, $file, $name);
+
+        if ($path === false) {
+            throw new RuntimeException('The file could not be kept.');
+        }
+
+        return ['path' => $path, 'name' => mb_substr($file->getClientOriginalName(), 0, 255) ?: $name, 'mime' => $mime];
+    }
+
+    /**
+     * Deletes the files kept by storeFile(), when nothing will send them
+     * any more.
+     *
+     * @param  list<array{path: string, name: string, mime: string|null}>|null  $files
+     */
+    public static function deleteFiles(?array $files): void
+    {
+        $paths = array_column($files ?? [], 'path');
+
+        if ($paths !== []) {
+            self::disk()->delete($paths);
+        }
+    }
+
+    /**
+     * Deletes its files: it went for the last time, or was cancelled.
+     */
+    public function forgetFiles(): void
+    {
+        if (! $this->sendsFiles()) {
+            return;
+        }
+
+        self::deleteFiles($this->files);
+        $this->forceFill(['files' => null])->save();
+    }
+
+    public static function disk(): Filesystem
+    {
+        return Storage::disk((string) config('filesystems.private'));
     }
 
     /**

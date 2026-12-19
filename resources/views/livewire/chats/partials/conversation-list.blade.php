@@ -90,8 +90,9 @@
                                     @elseif (filled($item->last_message['sender'] ?? null) && ! $item->isDirect())
                                         <span class="shrink-0 font-medium">{{ $item->last_message['sender'] }}:</span>
                                     @endif
-                                    @if (($item->last_message['kind'] ?? 'text') === 'file')
-                                        <x-icon name="paper-clip" class="size-4 shrink-0" aria-hidden="true" />
+                                    @php $previewIcon = $item->last_message['icon'] ?? (($item->last_message['kind'] ?? 'text') === 'file' ? 'paper-clip' : null); @endphp
+                                    @if ($previewIcon !== null)
+                                        <x-icon :name="$previewIcon" class="size-4 shrink-0" aria-hidden="true" data-chat-item-preview-icon="{{ $previewIcon }}" />
                                     @endif
                                     <span class="truncate">{{ $item->last_message['text'] ?? '' }}</span>
                                 @else

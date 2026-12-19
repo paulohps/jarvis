@@ -4575,7 +4575,7 @@ components:
             text: { type: [string, 'null'], description: 'The text, or what the message holds.' }
             from_me: { type: boolean }
             sender: { type: [string, 'null'], description: 'Who sent it, when not the user.' }
-            kind: { type: string, enum: [text, file, system, deleted] }
+            kind: { type: string, enum: [text, file, system, deleted, image, video, audio, document], description: 'Slack says `file`; WhatsApp says which media (`image`, `video`, `audio`, `document`).' }
         tags:
           type: array
           items: { $ref: '#/components/schemas/ChatTag' }
@@ -4599,6 +4599,14 @@ components:
             - $ref: '#/components/schemas/WhatsappPollInput'
             - type: 'null'
           description: The poll it sends; the body is then its question.
+        files:
+          type: array
+          description: The files it sends with the body (scheduled from the web chat screen); emptied once it went for the last time or was cancelled.
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              mime: { type: [string, 'null'] }
         thread_id: { type: [string, 'null'] }
         frequency: { type: string, enum: [once, daily, weekly, monthly, custom_cron] }
         send_at: { $ref: '#/components/schemas/NullableDateTime', description: 'The next sending; null once a repeating one is over.' }

@@ -157,8 +157,12 @@ class ChatConversationController extends Controller
     {
         $user = $this->actor($request);
 
+        $chat = $this->conversationOf($user, $conversation);
+
         try {
-            return new ChatConversationResource($sync($user, $this->conversationOf($user, $conversation), $request->input('older_than')));
+            $sync($user, $chat, $request->input('older_than'));
+
+            return new ChatConversationResource($chat->refresh());
         } catch (ChatProviderException $exception) {
             throw ValidationException::withMessages(['conversation' => $exception->getMessage()]);
         }

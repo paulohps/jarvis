@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Chats\Concerns;
 
+use App\Actions\Whatsapp\CancelWhatsappMessage;
 use App\Actions\Whatsapp\EnsureWhatsappConversation;
 use App\Actions\Whatsapp\ForwardWhatsappChatMessages;
 use App\Actions\Whatsapp\LoadWhatsappChatMedia;
@@ -20,6 +21,7 @@ use App\Models\WhatsappAccount;
 use App\Models\WhatsappChatMessage;
 use App\Models\WhatsappDelivery;
 use App\Models\WhatsappDraftMessage;
+use App\Models\WhatsappMessage;
 use App\Models\WhatsappTarget;
 use App\Services\Chats\ChatMessageData;
 use Illuminate\Database\Eloquent\Builder;
@@ -38,7 +40,9 @@ use Livewire\Attributes\On;
  * chat by number or from a shared contact card, the privacy and
  * notifications of the number and of the chat, "typing…", loading a
  * file kept on the phone and the conversations with the AI that write a
- * message (DraftAssistant, `whatsapp-draft`). Each goes through the same WhatsApp Action as
+ * message (DraftAssistant, `whatsapp-draft`), and the WhatsApp messages
+ * scheduled to the chat from the messages screen, the API or the apps
+ * (`whatsappScheduled`). Each goes through the same WhatsApp Action as
  * the API.
  *
  * @property-read array<string, WhatsappChatMessage> $whatsappMessages
@@ -46,6 +50,7 @@ use Livewire\Attributes\On;
  * @property-read Collection<int, WhatsappTarget> $forwardChats
  * @property-read Collection<int, WhatsappAccount> $whatsappAccounts
  * @property-read array<string, string> $draftedMessages
+ * @property-read Collection<int, WhatsappMessage> $whatsappScheduled
  */
 trait HandlesWhatsappConversations
 {
@@ -127,6 +132,53 @@ trait HandlesWhatsappConversations
         }
 
         return WhatsappAccount::query()->where('user_id', $this->user()->id)->orderBy('nickname')->orderBy('id')->get();
+    }
+
+    /**
+     * The user's WhatsApp messages scheduled to the open chat (the messages
+     * screen, the API, the apps) that did not go out yet, the next first.
+     * The ones scheduled here are ChatScheduledMessages (`scheduled`).
+     *
+     * @return Collection<int, WhatsappMessage>
+     */
+    #[Computed]
+    public function whatsappScheduled(): Collection
+    {
+        $chat = $this->whatsappChat;
+
+        if ($chat === null) {
+            return new Collection;
+        }
+
+        return WhatsappMessage::query()
+            ->where('user_id', $this->user()->id)
+            ->whereNull('cancelled_at')
+            ->whereHas('targets', fn (Builder $query) => $query->whereKey($chat->id))
+            ->whereHas('recurrence', fn (Builder $query) => $query->whereNotNull('next_run_at')->where('is_paused', false))
+            ->with('recurrence')
+            ->get()
+            ->sortBy(fn (WhatsappMessage $message) => $message->recurrence?->next_run_at)
+            ->values();
+    }
+
+    /**
+     * Cancels a WhatsApp message scheduled once; a repeating one is paused
+     * or changed on the messages screen. It goes to none of its chats.
+     */
+    public function cancelWhatsappScheduled(string $messageId, CancelWhatsappMessage $cancelMessage): void
+    {
+        $message = WhatsappMessage::query()->where('user_id', $this->user()->id)->where('friendly_id', $messageId)->firstOrFail();
+
+        try {
+            $cancelMessage($this->user(), $message);
+        } catch (ValidationException $exception) {
+            $this->error = (string) collect($exception->errors())->flatten()->first();
+
+            return;
+        }
+
+        $this->notice = __('Scheduled message cancelled.');
+        unset($this->whatsappScheduled);
     }
 
     public function toggleStar(string $messageId, StarWhatsappChatMessage $star): void
@@ -476,6 +528,7 @@ trait HandlesWhatsappConversations
     {
         $this->reset('replyToId');
         $this->notice = __('Poll scheduled.');
+        unset($this->whatsappScheduled);
     }
 
     /**

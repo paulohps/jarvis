@@ -6,6 +6,7 @@ use App\Models\ChatConversation;
 use App\Services\Chats\ChatCapabilities;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Arr;
 
 /**
  * A conversation of the chat screen, whatever its channel: the entry of
@@ -57,7 +58,8 @@ class ChatConversationResource extends JsonResource
             'unread_count' => $conversation->unread_count,
             'marked_unread' => $conversation->marked_unread,
             'last_message_at' => $conversation->last_message_at?->toIso8601String(),
-            'last_message' => $conversation->last_message,
+            // The icon is the web list's own.
+            'last_message' => $conversation->last_message === null ? null : Arr::except($conversation->last_message, 'icon'),
             'tags' => ChatTagResource::collection($this->whenLoaded('tags')),
             'contact' => $this->whenLoaded('contact', fn () => $conversation->contact === null ? null : new ChatContactResource($conversation->contact)),
             'capabilities' => $this->when($this->capabilities !== null, fn () => $this->capabilities?->toArray()),

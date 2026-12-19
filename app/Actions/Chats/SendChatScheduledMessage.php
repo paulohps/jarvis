@@ -9,6 +9,7 @@ use App\Models\ChatScheduledDelivery;
 use App\Models\ChatScheduledMessage;
 use App\Services\Chats\ChatProviderException;
 use App\Services\Chats\ChatProviderRegistry;
+use App\Services\Chats\OutgoingChatFile;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Validation\ValidationException;
@@ -20,10 +21,10 @@ use Throwable;
  * due; `send_at` for one without a recurrence), as its owner
  * (SendChatMessage, so a provider switched off for them since refuses
  * it): the text is the body or, from the prompt, what the AI writes now
- * (ChatReplyAgent::writeScheduled()), or its poll (SendChatPoll). Each
- * sending is kept, sent or failed
- * with why (ChatScheduledDelivery), and never tried again; one that goes
- * only once is marked sent or failed too.
+ * (ChatReplyAgent::writeScheduled()), or its poll (SendChatPoll), with
+ * its files, read from the private disk. Each sending is kept, sent or
+ * failed with why (ChatScheduledDelivery), and never tried again; one that
+ * goes only once is marked sent or failed too, and its files deleted.
  *
  * An occurrence already sent, a message cancelled or, going once, already
  * done, is left alone.
@@ -67,7 +68,7 @@ final readonly class SendChatScheduledMessage
             if ($scheduled->poll !== null) {
                 ($this->sendPoll)($scheduled->user, $conversation, $scheduled->poll['name'], $scheduled->poll['options'], $scheduled->poll['selectable_count'] !== 1);
             } else {
-                ($this->send)($scheduled->user, $conversation, $body, [], $scheduled->thread_id);
+                $this->sendWithFiles($scheduled, $conversation, $body);
             }
 
             return $this->record($scheduled, $conversation, $slot, $body);
@@ -79,6 +80,34 @@ final readonly class SendChatScheduledMessage
         }
 
         return $this->record($scheduled, $conversation, $slot, $body, $error);
+    }
+
+    /**
+     * Sends the text with the files, each copied from the private disk
+     * (a bucket in production) to a temporary file for the provider.
+     *
+     * @throws AuthorizationException
+     * @throws ValidationException
+     * @throws ChatProviderException
+     */
+    private function sendWithFiles(ChatScheduledMessage $scheduled, ChatConversation $conversation, string $body): void
+    {
+        $files = [];
+
+        try {
+            foreach ($scheduled->files ?? [] as $file) {
+                $content = ChatScheduledMessage::disk()->get($file['path']) ?? throw new ChatProviderException(__('A file of this message is no longer kept.'));
+                $path = (string) tempnam(sys_get_temp_dir(), 'chat-scheduled-');
+                file_put_contents($path, $content);
+                $files[] = new OutgoingChatFile($path, $file['name'], $file['mime']);
+            }
+
+            ($this->send)($scheduled->user, $conversation, $body, $files, $scheduled->thread_id);
+        } finally {
+            foreach ($files as $file) {
+                @unlink($file->path);
+            }
+        }
     }
 
     /**
@@ -118,6 +147,7 @@ final readonly class SendChatScheduledMessage
 
         if (! $scheduled->repeats()) {
             $scheduled->forceFill($error === null ? ['sent_at' => now()] : ['failed_at' => now(), 'error' => mb_substr($error, 0, 500)])->save();
+            $scheduled->forgetFiles();
         }
 
         return $scheduled;

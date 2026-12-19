@@ -200,9 +200,41 @@ test('the message is validated before anything goes', function () {
 
     ($this->as)($this->everything)
         ->tool(SendMessageTool::class, ['conversation_ids' => [$this->sister->friendly_id], 'text' => ''])
-        ->assertHasErrors(['Write the text of the message.']);
+        ->assertHasErrors(['Write the text of the message, or give files.']);
 
-    expect(($this->sentTexts)())->toBeEmpty();
+    ($this->as)($this->everything)
+        ->tool(SendMessageTool::class, ['conversation_ids' => [$this->sister->friendly_id], 'files' => [['name' => 'boarding-pass.pdf', 'content_base64' => 'not base64!']]])
+        ->assertHasErrors(['The content of boarding-pass.pdf is not valid base64.']);
+
+    expect(($this->sentTexts)())->toBeEmpty()
+        ->and(collect(Http::recorded())->contains(fn (array $pair): bool => str_contains($pair[0]->url(), '/message/sendMedia/')))->toBeFalse();
+});
+
+test('files given in base64 go with the text as their caption, and their type is found from the content', function () {
+    $pdf = "%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF";
+
+    ($this->as)($this->everything)
+        ->tool(SendMessageTool::class, [
+            'conversation_ids' => [$this->sister->friendly_id, $this->friend->friendly_id],
+            'text' => 'Seu cartão de embarque',
+            'files' => [['name' => 'boarding-pass.pdf', 'content_base64' => base64_encode($pdf)]],
+        ])
+        ->assertOk()
+        ->assertSee('Sent to Bia Souza')
+        ->assertSee('Sent to Carlos');
+
+    $media = collect(Http::recorded())
+        ->filter(fn (array $pair): bool => str_contains($pair[0]->url(), '/message/sendMedia/'))
+        ->map(fn (array $pair): array => $pair[0]->data())
+        ->values();
+
+    expect($media)->toHaveCount(2)
+        ->and($media->pluck('number')->all())->toBe(['5511911110000@s.whatsapp.net', '5511922220000@s.whatsapp.net'])
+        ->and($media->pluck('fileName')->unique()->all())->toBe(['boarding-pass.pdf'])
+        ->and($media->pluck('mimetype')->unique()->all())->toBe(['application/pdf'])
+        ->and($media->pluck('caption')->unique()->all())->toBe(['Seu cartão de embarque'])
+        ->and(base64_decode($media->first()['media']))->toBe($pdf)
+        ->and(($this->sentTexts)())->toBeEmpty();
 });
 
 test('without the chats module the chat tools are not offered', function () {

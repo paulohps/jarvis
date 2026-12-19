@@ -327,7 +327,7 @@
                 <p role="alert" class="bg-danger/10 px-4 py-2 text-sm text-danger" data-chat-alert>{{ $error }}</p>
             @endif
 
-            @if ($this->conversationReminders->isNotEmpty() || $this->scheduled->isNotEmpty())
+            @if ($this->conversationReminders->isNotEmpty() || $this->scheduled->isNotEmpty() || $this->whatsappScheduled->isNotEmpty())
                 <div class="flex flex-col gap-1 border-b border-separator bg-chat-panel px-4 py-2 text-sm">
                     @foreach ($this->conversationReminders as $reminder)
                         @php $due = $reminder->occurrences->first()?->due_at; @endphp
@@ -355,9 +355,47 @@
                                     {{ $scheduledMessage->nextSendAt()?->setTimezone($timezone)->isoFormat('lll') }}
                                 @endif
                             </span>
-                            <span class="min-w-0 flex-1 truncate">{{ match (true) { $scheduledMessage->writesWithAi() => '✨ '.$scheduledMessage->ai_prompt, $scheduledMessage->sendsPoll() => '📊 '.$scheduledMessage->body, default => $scheduledMessage->body } }}</span>
+                            @if ($scheduledMessage->sendsFiles())
+                                <x-icon name="paper-clip" class="size-3.5 shrink-0 text-secondary-label" :aria-label="__('Files')" data-chat-scheduled-files="{{ count($scheduledMessage->files) }}" />
+                            @endif
+                            <span class="min-w-0 flex-1 truncate">{{ match (true) { $scheduledMessage->writesWithAi() => '✨ '.$scheduledMessage->ai_prompt, $scheduledMessage->sendsPoll() => '📊 '.$scheduledMessage->body, filled($scheduledMessage->body) => $scheduledMessage->body, default => collect($scheduledMessage->files ?? [])->pluck('name')->implode(', ') } }}</span>
                             <x-icon name="pencil-square" class="size-4 shrink-0 text-secondary-label" :aria-label="__('Edit')" />
                         </button>
+                    @endforeach
+
+                    {{-- Scheduled on the WhatsApp messages screen, the API or the apps. --}}
+                    @foreach ($this->whatsappScheduled as $whatsappScheduled)
+                        <div class="flex items-center gap-2 text-label" wire:key="whatsapp-scheduled-{{ $whatsappScheduled->friendly_id }}" data-chat-whatsapp-scheduled="{{ $whatsappScheduled->friendly_id }}">
+                            <x-icon name="clock" class="size-4 shrink-0 text-tint" aria-hidden="true" />
+                            <span class="shrink-0 text-xs text-secondary-label">
+                                @unless ($whatsappScheduled->isOnce())
+                                    <x-icon name="arrow-path" class="inline size-3" :aria-label="__('Repeats')" />
+                                @endunless
+                                {{ $whatsappScheduled->recurrence?->next_run_at?->setTimezone($timezone)->isoFormat('lll') }}
+                            </span>
+                            <span class="flex min-w-0 flex-1 items-center gap-1 truncate">
+                                @if ($whatsappScheduled->writesWithAi())
+                                    <x-icon name="sparkles" class="size-3.5 shrink-0 text-tint" aria-hidden="true" />
+                                    <span class="truncate">{{ $whatsappScheduled->ai_prompt }}</span>
+                                @elseif ($whatsappScheduled->sendsPoll())
+                                    <x-icon name="chart-bar" class="size-3.5 shrink-0 text-tint" aria-hidden="true" data-chat-whatsapp-scheduled-poll />
+                                    <span class="truncate">{{ $whatsappScheduled->poll['name'] ?? $whatsappScheduled->body }}</span>
+                                @else
+                                    @if ($whatsappScheduled->media_path !== null)
+                                        <x-icon :name="str_starts_with((string) $whatsappScheduled->media_mime, 'audio/') ? 'microphone' : (str_starts_with((string) $whatsappScheduled->media_mime, 'image/') ? 'photo' : 'paper-clip')" class="size-3.5 shrink-0 text-secondary-label" aria-hidden="true" data-chat-whatsapp-scheduled-media />
+                                    @endif
+                                    <span class="truncate">{{ filled($whatsappScheduled->body) ? $whatsappScheduled->body : ($whatsappScheduled->media_name ?? __('Voice note')) }}</span>
+                                @endif
+                            </span>
+                            @if ($whatsappScheduled->isOnce())
+                                <button type="button" class="shrink-0 text-xs text-danger hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-tint"
+                                        wire:click="cancelWhatsappScheduled('{{ $whatsappScheduled->friendly_id }}')"
+                                        wire:confirm="{{ __('Cancel this scheduled message?') }}"
+                                        data-chat-whatsapp-scheduled-cancel="{{ $whatsappScheduled->friendly_id }}">{{ __('Cancel') }}</button>
+                            @else
+                                <a href="{{ route('whatsapp.messages.edit', $whatsappScheduled) }}" wire:navigate class="shrink-0 text-xs text-tint hover:underline">{{ __('Edit') }}</a>
+                            @endif
+                        </div>
                     @endforeach
                 </div>
             @endif
@@ -920,7 +958,24 @@
                             :hint="__('At each sending the AI writes a new message in your style, reading the latest messages of the conversation.')"
                             data-chat-schedule-prompt />
             @else
-                <x-textarea :label="__('Message')" wire:model="scheduleBody" rows="4" maxlength="{{ \App\Models\ChatScheduledMessage::MAX_BODY_LENGTH }}" data-chat-schedule-body />
+                <x-textarea :label="$attachments === [] ? __('Message') : __('Caption (optional)')" wire:model="scheduleBody" rows="4" maxlength="{{ \App\Models\ChatScheduledMessage::MAX_BODY_LENGTH }}" data-chat-schedule-body />
+
+                @if ($attachments !== [])
+                    <div class="flex flex-col gap-1 text-sm" data-chat-schedule-files>
+                        <p class="text-secondary-label">{{ trans_choice('{1} This file goes with it:|[2,*] These :count files go with it:', count($attachments), ['count' => count($attachments)]) }}</p>
+                        <ul class="flex flex-wrap gap-2">
+                            @foreach ($attachments as $file)
+                                <li class="flex max-w-full items-center gap-1 rounded-control bg-fill px-2 py-1 text-label" wire:key="schedule-file-{{ $loop->index }}">
+                                    <x-icon name="paper-clip" class="size-4 shrink-0" aria-hidden="true" />
+                                    <span class="truncate">{{ $file->getClientOriginalName() }}</span>
+                                </li>
+                            @endforeach
+                        </ul>
+                    </div>
+                @elseif ($capabilities?->files)
+                    <p class="text-sm text-secondary-label">{{ __('To schedule a file, attach it in the message field first.') }}</p>
+                @endif
+                @error('scheduleFiles') <p class="text-sm text-danger">{{ $message }}</p> @enderror
             @endif
 
             <x-ui.recurrence-picker :form="$scheduleRecurrence" />

@@ -7,6 +7,7 @@ use App\Actions\Slack\RecordSlackMessages;
 use App\Events\ChatConversationUpdated;
 use App\Models\ChatConversation;
 use App\Models\ChatProvider;
+use App\Models\Reminder;
 use App\Models\SlackAccount;
 use App\Models\SlackConversation;
 use App\Models\SlackMessage;
@@ -364,7 +365,7 @@ final class SlackChatProvider implements ChatProviderDriver
         $this->recordMessages->deleted($account, $slack, $row->ts);
     }
 
-    public function refresh(ChatConversation $conversation, ?string $olderThanId = null): void
+    public function refresh(ChatConversation $conversation, ?string $olderThanId = null): ?int
     {
         $slack = $this->slackOf($conversation);
         $account = $slack->account;
@@ -399,6 +400,8 @@ final class SlackChatProvider implements ChatProviderDriver
                 $slack->forceFill(['history_exhausted_at' => now()])->save();
             }
         });
+
+        return null;
     }
 
     public function file(ChatConversation $conversation, string $messageId, string $fileId): ?ChatFileContents
@@ -468,6 +471,13 @@ final class SlackChatProvider implements ChatProviderDriver
      * are Jarvis' own.
      */
     public function entryChanged(ChatConversation $conversation, array $changes): void {}
+
+    public function reminderSubject(ChatConversation $conversation): string
+    {
+        return $conversation->displayName();
+    }
+
+    public function reminderCreated(ChatConversation $conversation, Reminder $reminder, ?string $messageId): void {}
 
     /**
      * The rows as the screens take them, names and pictures of the senders

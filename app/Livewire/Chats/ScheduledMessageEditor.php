@@ -170,7 +170,7 @@ class ScheduledMessageEditor extends Component
 
         if (! $scheduled->sendsPoll()) {
             $this->validate(
-                [$this->withAi ? 'prompt' : 'body' => ['required', 'string']],
+                [$this->withAi ? 'prompt' : 'body' => [$scheduled->sendsFiles() && ! $this->withAi ? 'nullable' : 'required', 'string']],
                 attributes: ['prompt' => __('prompt'), 'body' => __('message')],
             );
         }
